@@ -12,6 +12,7 @@ import { stripMarkdown } from '../lib/text.ts';
 import { getPost } from '../content/posts.ts';
 import { getPage } from '../content/pages.ts';
 import type { PageSeo } from './engine.ts';
+import type { ContentLanguage } from '../lib/locale.ts';
 import { buildSeo } from './engine.ts';
 
 const DESC_LIMIT = 200;
@@ -27,7 +28,16 @@ function site(): { title: string; desc: string } {
 }
 
 /** SEO metadata for a public route path (canonical form, e.g. `/posts/`). */
-export function seoForRoute(route: string): PageSeo {
+/**
+ * SEO metadata for a route path.
+ *
+ * `lang` follows the same negotiation as the rendered body (see
+ * `lib/locale.ts`): an English reader gets the English title and description
+ * for a bilingual document, a Chinese reader gets the Chinese ones. They used
+ * to switch to English whenever `title_en` existed, which made `<title>` and the
+ * body disagree for every Chinese visitor.
+ */
+export function seoForRoute(route: string, lang: ContentLanguage = 'zh'): PageSeo {
   const { title: siteTitle, desc: siteDesc } = site();
   const path = route || '/';
 
@@ -37,7 +47,7 @@ export function seoForRoute(route: string): PageSeo {
     const slug = decodeURIComponent(postMatch[1]);
     const post = getPost(slug);
     if (post) {
-      const useEn = post.titleEn !== '';
+      const useEn = lang === 'en' && post.titleEn !== '';
       const title = useEn ? post.titleEn : post.title;
       const source = useEn && post.contentEn !== '' ? post.contentEn : post.content;
       return buildSeo({
@@ -93,10 +103,10 @@ export function seoForRoute(route: string): PageSeo {
 
   // Arbitrary page: /pages/<slug>/ or a bare /<slug>/
   if (pages) {
-    const useEn = pages.titleEn !== '';
+    const useEn = lang === 'en' && pages.titleEn !== '' && pages.contentEn.trim() !== '';
     return buildSeo({
       title: `${useEn ? pages.titleEn : pages.title} - ${siteTitle}`,
-      desc: stripMarkdown(pages.content, DESC_LIMIT) || siteDesc,
+      desc: stripMarkdown(useEn ? pages.contentEn : pages.content, DESC_LIMIT) || siteDesc,
       canonical: path,
     });
   }

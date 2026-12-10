@@ -136,6 +136,9 @@ export async function renderView(view: string, data: RenderData = {}): Promise<s
       // Those are served `immutable` for 7–30 days, so a release has to change
       // the URL or returning visitors keep the old stylesheet forever.
       assetVersion: VERSION,
+      // Overridden per-request when the negotiated language is English; the
+      // layout falls back to `site.language` when it is empty.
+      htmlLang: '',
       headExtra: '',
       bodyClass: '',
       ...data,
@@ -167,6 +170,9 @@ export async function renderPage(
       // Those are served `immutable` for 7–30 days, so a release has to change
       // the URL or returning visitors keep the old stylesheet forever.
       assetVersion: VERSION,
+      // Overridden per-request when the negotiated language is English; the
+      // layout falls back to `site.language` when it is empty.
+      htmlLang: '',
       headExtra: '',
       bodyClass: '',
       ...data,

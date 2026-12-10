@@ -24,6 +24,7 @@ import { listTalks } from '../content/talks.ts';
 import { listFriends } from '../content/friends.ts';
 import { getSiteSettings } from '../site-config.ts';
 import { renderMarkdown } from '../lib/markdown.ts';
+import { englishVariant, resolveLanguage } from '../lib/locale.ts';
 import { searchPosts } from '../lib/search.ts';
 import { renderPage, type PageSeo } from '../render/engine.ts';
 import { seoForNotFound, seoForRoute } from '../render/seo.ts';
@@ -86,6 +87,11 @@ async function page(
     },
     layout,
   );
+  // The same URL now returns a different body per `Accept-Language`, so any
+  // shared cache (CDN, reverse proxy) must key on it. Without this a proxy can
+  // hand an English reader the cached Chinese copy — or the reverse — and the
+  // page looks like the negotiation silently failed.
+  res.vary('Accept-Language');
   res.type('html').send(html);
 }
 
@@ -138,20 +144,29 @@ export function createPublicPagesRouter(): Router {
         await notFound(res, `/post/${slug}`);
         return;
       }
-      const primary = renderMarkdown(post.content, true);
+      // `Accept-Language` picks the language of the *body*; the stored Chinese
+      // Markdown stays the default. A reader whose system language is English
+      // and whose article has a `content_en` body gets that body, otherwise the
+      // Chinese one — see src/lib/locale.ts for the rule and why there is no
+      // cookie or /en/ prefix.
+      const lang = resolveLanguage(req.headers['accept-language']);
+      const english = lang === 'en' ? englishVariant(post) : null;
+      const body = renderMarkdown(english ? english.content : post.content, true);
+      const seo = seoForRoute(`/post/${encodeURIComponent(slug)}`, lang);
       await page(
         res,
         'pages/post',
         {
           post,
-          postTitle: post.title,
-          contentHtml: primary.html,
-          toc: primary.toc,
+          postTitle: english ? english.title : post.title,
+          contentHtml: body.html,
+          toc: body.toc,
           cats: post.categories,
           tags: post.tags,
+          htmlLang: english ? 'en' : undefined,
           commentsEnabled: getSiteSettings().features.comments,
         },
-        seoForRoute(`/post/${encodeURIComponent(slug)}`),
+        seo,
         '/posts/',
       );
     } catch (err) {
@@ -332,26 +347,36 @@ export function createPublicPagesRouter(): Router {
   // ===================== Pages =====================
 
   /** `/about/` and any other page slug rendered at `/pages/<slug>/`. */
-  async function renderSinglePage(res: express.Response, slug: string, path: string, next: express.NextFunction) {
+  async function renderSinglePage(
+    req: express.Request,
+    res: express.Response,
+    slug: string,
+    path: string,
+    next: express.NextFunction,
+  ) {
     try {
       const found = getPage(slug);
       if (!found) {
         await notFound(res, path);
         return;
       }
-      const primary = renderMarkdown(found.content, true);
-      // The body always shows the default language, exactly like posts; the
-      // English fields are used for SEO metadata (see render/seo.ts).
+      // Same rule as posts: English only when the reader prefers it *and* the
+      // page actually carries a `content_en` body (frontmatter or the legacy
+      // `<slug>.en.json` sidecar, both folded into `contentEn` by pages.ts).
+      const lang = resolveLanguage(req.headers['accept-language']);
+      const english = lang === 'en' ? englishVariant(found) : null;
+      const body = renderMarkdown(english ? english.content : found.content, true);
       await page(
         res,
         'pages/page',
         {
           page: found,
-          pageTitle: found.title,
-          pageHtml: primary.html,
-          toc: primary.toc,
+          pageTitle: english ? english.title : found.title,
+          pageHtml: body.html,
+          toc: body.toc,
+          htmlLang: english ? 'en' : undefined,
         },
-        seoForRoute(path),
+        seoForRoute(path, lang),
         path,
       );
     } catch (err) {
@@ -359,13 +384,13 @@ export function createPublicPagesRouter(): Router {
     }
   }
 
-  router.get('/about', async (_req, res, next) => {
-    await renderSinglePage(res, 'about', '/about/', next);
+  router.get('/about', async (req, res, next) => {
+    await renderSinglePage(req, res, 'about', '/about/', next);
   });
 
   router.get('/pages/:slug', async (req, res, next) => {
     const slug = String(req.params.slug);
-    await renderSinglePage(res, slug, `/pages/${slug}/`, next);
+    await renderSinglePage(req, res, slug, `/pages/${slug}/`, next);
   });
 
   // ===================== Feeds =====================

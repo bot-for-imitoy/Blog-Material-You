@@ -1,5 +1,8 @@
 <!doctype html>
-<html lang="<%= site.language %>" class="mdui-theme-auto <%= colorScheme.className %>" data-theme-color="<%= colorScheme.seed %>">
+<%# `htmlLang` is set when a bilingual document was served in English, so the
+    attribute describes what is actually on the page (screen readers, hyphenation
+    and `:lang()` selectors all read it). Falls back to the site language. %>
+<html lang="<%= htmlLang || site.language %>" class="mdui-theme-auto <%= colorScheme.className %>" data-theme-color="<%= colorScheme.seed %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

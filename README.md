@@ -193,7 +193,9 @@ $$
 更多内容……
 ```
 
-Bilingual posts: keep the Chinese body in the Markdown body and put the English body in the `content_en` frontmatter field (a YAML block scalar or a single-quoted string both work). `/api/posts/:slug` then returns `html` and `htmlEn`, and the per-route SEO metadata switches to the English title/description when `title_en` is present.
+Bilingual posts: keep the Chinese body in the Markdown body and put the English body in the `content_en` frontmatter field (a YAML block scalar or a single-quoted string both work). `/api/posts/:slug` then returns `html` and `htmlEn`.
+
+**How the site picks a language**: `/post/<slug>/` reads the request's `Accept-Language` — the HTTP representation of the browser's system language. When the reader prefers English **and** the post has a non-empty `content_en`, the English title and body are rendered, `<html lang>` becomes `en`, and the SEO metadata follows; otherwise everything stays Chinese. The rule lives in `src/lib/locale.ts`. There is no cookie and no `/en/` prefix: one URL returns different bodies per request header, so the response carries `Vary: Accept-Language`. A request without the header (`curl`, most crawlers) falls back to `language:` in `_config.yml`, which keeps static builds and search indexing stable.
 
 Lists may be written either as YAML sequences (`[Docker, Linux]`, `- Docker`) or as a comma-separated string — the admin editor sends the latter. If a file's YAML is malformed the app falls back to a tolerant line-based parser (the same behaviour as the previous Lua implementation) and logs a warning instead of dropping the file.
 
@@ -216,7 +218,7 @@ title_en: About Me
 这里是页面正文。
 ```
 
-For backwards compatibility with the previous storage, the English body may instead live in a sibling file `blog/pages/<slug>.en.json` containing `{"content_en": "…"}`. The frontmatter field wins; the sidecar is only read when it is absent. When both an English title and an English body are available, `/pages/<slug>/` renders the English variant.
+For backwards compatibility with the previous storage, the English body may instead live in a sibling file `blog/pages/<slug>.en.json` containing `{"content_en": "…"}`. The frontmatter field wins; the sidecar is only read when it is absent. The language rule is the same as for posts: a reader who prefers English and a page that carries an English body get the English variant, otherwise Chinese.
 
 ### Talks (动态) — `blog/talks/<unixtime>.md`
 

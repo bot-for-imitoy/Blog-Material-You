@@ -190,7 +190,9 @@ $$
 更多内容……
 ```
 
-双语文章：中文正文放在 Markdown 正文中，英文正文放在 `content_en` frontmatter 字段里（YAML 块标量或单引号字符串均可）。此时 `/api/posts/:slug` 会同时返回 `html` 和 `htmlEn`；当 `title_en` 存在时，逐路由 SEO 元数据也会切换为英文标题与描述。
+双语文章：中文正文放在 Markdown 正文中，英文正文放在 `content_en` frontmatter 字段里（YAML 块标量或单引号字符串均可）。此时 `/api/posts/:slug` 会同时返回 `html` 和 `htmlEn`。
+
+**前台如何选择语言**：`/post/<slug>/` 读取请求的 `Accept-Language`（浏览器"系统语言"在 HTTP 上的表示）。首选英语**且**该文有非空的 `content_en` 时，直接渲染英文标题与正文，`<html lang>` 同步为 `en`，SEO 元数据也用英文；否则一律中文。判定逻辑集中在 `src/lib/locale.ts`，不设 cookie，也不做 `/en/` 前缀——同一 URL 按请求头返回不同正文，因此响应带 `Vary: Accept-Language`。没有该请求头（`curl`、多数爬虫）时回退到 `_config.yml` 的 `language:`，以保证静态构建与搜索引擎索引稳定。
 
 列表既可以写成 YAML 序列（`[Docker, Linux]`、`- Docker`），也可以写成逗号分隔的字符串——管理后台的编辑器发送的是后者。若文件的 YAML 格式有误，程序会退回使用容错的逐行解析器（与旧 Lua 实现的行为一致）并输出警告，而不会丢弃该文件。
 
@@ -213,7 +215,7 @@ title_en: About Me
 这里是页面正文。
 ```
 
-为了兼容旧版存储，英文正文也可以放在同级文件 `blog/pages/<slug>.en.json` 中，内容形如 `{"content_en": "…"}`。frontmatter 字段优先；只有字段缺失时才会读取该旁路文件。当英文标题和英文正文都存在时，`/pages/<slug>/` 会渲染英文版本。
+为了兼容旧版存储，英文正文也可以放在同级文件 `blog/pages/<slug>.en.json` 中，内容形如 `{"content_en": "…"}`。frontmatter 字段优先；只有字段缺失时才会读取该旁路文件。语言选择规则与文章一致：首选英语且有英文正文时 `/pages/<slug>/` 渲染英文版本，否则中文。
 
 ### 动态 —— `blog/talks/<unixtime>.md`
 

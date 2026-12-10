@@ -371,6 +371,12 @@ async function swap(doc) {
     if (doc.body && doc.body.className !== document.body.className) {
       document.body.className = doc.body.className;
     }
+    // `<html lang>` follows the negotiated content language, so a pjax jump from
+    // a Chinese page into an English article has to carry it across too — the
+    // shell's <html> is never replaced, only the container's children.
+    if (doc.documentElement && doc.documentElement.lang !== document.documentElement.lang) {
+      document.documentElement.lang = doc.documentElement.lang;
+    }
   };
 
   // A cross-fade scoped to the content, where the View Transitions API is
