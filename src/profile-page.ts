@@ -11,7 +11,7 @@
  * page needs no JavaScript at all.
  */
 import type express from 'express';
-import { getSiteSettings } from './site-config.ts';
+import { getSiteSettings, requestLanguage } from './site-config.ts';
 import { renderPage } from './render/engine.ts';
 import { seoForRoute } from './render/seo.ts';
 import { buildColorScheme, hexToRgbTriple, normaliseHex } from './lib/color-scheme.ts';
@@ -22,7 +22,7 @@ const PROFILE_STYLES = ['/css/profile.css'];
 
 export async function sendProfilePage(
   res: express.Response,
-  options: { countVisit?: boolean; currentPath?: string } = {},
+  options: { countVisit?: boolean; currentPath?: string; acceptLanguage?: string } = {},
 ): Promise<boolean> {
   const { countVisit = true, currentPath = '/profile/' } = options;
   const settings = getSiteSettings();
@@ -43,7 +43,10 @@ export async function sendProfilePage(
   const html = await renderPage(
     'pages/profile',
     {
-      seo: seoForRoute(currentPath),
+      // The card has its own fixed copy, but the surrounding chrome and the
+      // `<html lang>` still follow the negotiated interface language.
+      language: requestLanguage(options.acceptLanguage),
+      seo: seoForRoute(currentPath, requestLanguage(options.acceptLanguage)),
       currentPath,
       styles: PROFILE_STYLES,
       profile: settings.profile,

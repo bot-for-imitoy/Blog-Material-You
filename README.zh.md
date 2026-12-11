@@ -359,6 +359,34 @@ MAPLE_TTF=/path/to/MapleMono-NF-CN-Regular.ttf bash scripts/build-fonts.sh
 `blog/public/fonts/OFL.txt`。
 
 
+## 界面语言（多语言文案）
+
+界面文案放在 `src/lib/ui-strings.ts`，**英文与中文各一套完整目录**。英文是默认语言，也是兜底：浏览器要的语言我们没有，就渲染英文，而不是空白或裸键名。两套目录的键集必须完全一致，`npm test` 会检查（`src/lib/ui-strings.test.ts`）。
+
+**选择方式**：读 `Accept-Language`，按 q 值顺序取第一个「我们有、配置也允许」的语言；都没有就回落到 `_config.yml` 的 `language.ui`（默认 `en`）。与文章语言的选择共用同一份 `Accept-Language` 解析，但**界面的正文是两个独立判断**：
+
+| 浏览器语言 | 界面文案 | 有 `content_en` 的文章 | 无 `content_en` 的文章 |
+|---|---|---|---|
+| `en` / `en-US` | 英文 | **英文** | 中文 |
+| `zh` / `zh-CN` | 中文 | 中文 | 中文 |
+| 其它（法语、日语…） | 英文（兜底） | **英文**（读得懂优先于看不懂中文） | 中文（原文） |
+| 无 `Accept-Language`（curl、爬虫、静态构建） | 英文 | 中文 | 中文 |
+
+`<html lang>` 写的是**界面**语言；文章正文所在的 `.markdown-content` 另外带一个 `lang`，所以「英文界面 + 中文文章」时两者都对。
+
+**配置**（`_config.yml`）：
+
+```yaml
+language:
+  ui: en            # 浏览器语言不可用时的界面语言
+  available: [en, zh]   # 允许被 Accept-Language 选中的语言；收窄即强制
+  content: zh-CN    # 文章正文的默认语言
+```
+
+旧写法 `language: zh-CN`（一个字符串）仍然可用，含义等于 `content`，`ui` / `available` 取默认值。侧边栏 `menu[].text` 也支持三种写法：内置键（`nav_home`，随语言切换）、固定文本（各语言相同）、或 `{ en: Home, zh: 首页 }`。
+
+`strings:` 下的覆盖是**站点级改写**，对两种语言都生效（它不是翻译，而是你对自己站点的措辞选择）。没有译文可挂的占位：目前只有 en / zh 两套目录，新增语言需要同时补一份完整目录。
+
 ## 无缝导航
 
 点击站内链接不再整页重载。页面在后台取回，只替换真正变化的部分——内容区、该页自己的样式表、`<title>` 与描述 / Open Graph / canonical 标签，以及侧边栏的当前项高亮。顶栏、导航抽屉（包括它的滚动位置与展开状态）、内联的 Material You 配色、以及 mdui 已升级的自定义元素，全都原样保留。

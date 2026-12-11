@@ -14,6 +14,8 @@ import express from 'express';
 import type { Request, Router } from 'express';
 
 import { buildSeo, renderPage, type PageSeo, type RenderData } from '../render/engine.ts';
+import { requestLanguage, t } from '../site-config.ts';
+import type { UiLanguage } from '../lib/ui-strings.ts';
 import { requireAdminPage, resolveAdminUser } from '../middleware/admin-auth.ts';
 import { getUser, isSetupDone } from '../store/credentials.ts';
 import { getPendingSecret, isTotpEnabled } from '../store/totp-state.ts';
@@ -27,8 +29,28 @@ import { PERMISSIONS, listPending, listVisitors } from '../store/visitors.ts';
 import { maskImghostConfig, readImghostConfig } from '../store/imghost-config.ts';
 
 /** Build the SEO block for an admin page (titles end in "博客后台"). */
-function adminSeo(title: string, canonical: string, desc = ''): PageSeo {
-  return buildSeo({ title: `${title} - 博客后台`, desc: desc || title, canonical });
+/** The interface language for an admin request (same negotiation as the site). */
+function adminLanguage(req: Request): UiLanguage {
+  return requestLanguage(req.headers['accept-language']);
+}
+
+/**
+ * SEO block for an admin page.
+ *
+ * The tab title is `${page} - ${admin_title}` where both halves come from the UI
+ * catalog, so an English console does not open Chinese browser tabs. Two forms
+ * because some pages are named by a catalog key and some by their content
+ * ("Edit <post title>").
+ */
+function adminSeoForKey(req: Request, key: string, canonical: string, desc = ''): PageSeo {
+  const lang = adminLanguage(req);
+  const title = t(key, lang);
+  return buildSeo({ title: `${title} - ${t('admin_title', lang)}`, desc: desc || title, canonical });
+}
+
+function adminSeoRaw(req: Request, text: string, canonical: string, desc = ''): PageSeo {
+  const lang = adminLanguage(req);
+  return buildSeo({ title: `${text} - ${t('admin_title', lang)}`, desc: desc || text, canonical });
 }
 
 export function createAdminPagesRouter(): Router {
@@ -38,6 +60,7 @@ export function createAdminPagesRouter(): Router {
   function baseData(req: Request, seo: PageSeo, extra: RenderData = {}): RenderData {
     return {
       seo,
+      language: adminLanguage(req),
       currentPath: `${req.baseUrl}${req.path}`,
       adminUser: resolveAdminUser(req) ?? '',
       ...extra,
@@ -59,7 +82,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/login',
-        baseData(req, adminSeo('登录', '/admin/login/'), { adminShell: false }),
+        baseData(req, adminSeoForKey(req, 'admin_login_btn', '/admin/login/'), { adminShell: false }),
         'layouts/admin',
       ),
     );
@@ -74,7 +97,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/setup',
-        baseData(req, adminSeo('初始化', '/admin/setup/'), { adminShell: false }),
+        baseData(req, adminSeoForKey(req, 'admin_setup_title', '/admin/setup/'), { adminShell: false }),
         'layouts/admin',
       ),
     );
@@ -87,7 +110,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/dashboard',
-        baseData(req, adminSeo('控制台', '/admin/dashboard/'), {
+        baseData(req, adminSeoForKey(req, 'admin_dashboard', '/admin/dashboard/'), {
           stats: {
             posts: activePosts().length,
             archived: archivedPosts().length,
@@ -109,7 +132,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/posts',
-        baseData(req, adminSeo('文章', '/admin/posts/'), { posts: listPosts() }),
+        baseData(req, adminSeoForKey(req, 'admin_posts', '/admin/posts/'), { posts: listPosts() }),
         'layouts/admin',
       ),
     );
@@ -119,7 +142,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/editor',
-        baseData(req, adminSeo('新建文章', '/admin/posts/new/'), { post: emptyPost(), isNew: true }),
+        baseData(req, adminSeoForKey(req, 'admin_new_post', '/admin/posts/new/'), { post: emptyPost(), isNew: true }),
         'layouts/admin',
       ),
     );
@@ -131,7 +154,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/editor',
-        baseData(req, adminSeo(post ? `编辑 ${post.title || slug}` : '文章', `/admin/posts/${slug}/edit/`), {
+        baseData(req, adminSeoRaw(req, post ? `${t('admin_edit_of', adminLanguage(req))} ${post.title || slug}` : t('admin_posts', adminLanguage(req)), `/admin/posts/${slug}/edit/`), {
           // A missing file still renders the editor (with a warning) instead of
           // a dead end, so the admin can recreate the post.
           post: post ?? { ...emptyPost(), slug },
@@ -149,7 +172,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/pages',
-        baseData(req, adminSeo('页面', '/admin/pages/'), { pages: listPages() }),
+        baseData(req, adminSeoForKey(req, 'admin_pages', '/admin/pages/'), { pages: listPages() }),
         'layouts/admin',
       ),
     );
@@ -159,7 +182,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/page-editor',
-        baseData(req, adminSeo('新建页面', '/admin/pages/new/'), { page: emptyPage(), isNew: true }),
+        baseData(req, adminSeoForKey(req, 'admin_new_page', '/admin/pages/new/'), { page: emptyPage(), isNew: true }),
         'layouts/admin',
       ),
     );
@@ -171,7 +194,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/page-editor',
-        baseData(req, adminSeo(page ? `编辑 ${page.title || slug}` : '页面', `/admin/pages/${slug}/edit/`), {
+        baseData(req, adminSeoRaw(req, page ? `${t('admin_edit_of', adminLanguage(req))} ${page.title || slug}` : t('admin_pages', adminLanguage(req)), `/admin/pages/${slug}/edit/`), {
           page: page ?? { ...emptyPage(), slug },
           isNew: page === null,
           notFound: page === null ? slug : '',
@@ -187,7 +210,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/talks',
-        baseData(req, adminSeo('动态', '/admin/talks/'), { talks: listTalks() }),
+        baseData(req, adminSeoForKey(req, 'admin_talks', '/admin/talks/'), { talks: listTalks() }),
         'layouts/admin',
       ),
     );
@@ -197,7 +220,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/talk-editor',
-        baseData(req, adminSeo('发布动态', '/admin/talks/new/'), { talk: null, isNew: true }),
+        baseData(req, adminSeoForKey(req, 'admin_new_talk', '/admin/talks/new/'), { talk: null, isNew: true }),
         'layouts/admin',
       ),
     );
@@ -209,7 +232,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/friends',
-        baseData(req, adminSeo('友链', '/admin/friends/'), { friends: listFriends() }),
+        baseData(req, adminSeoForKey(req, 'admin_friends', '/admin/friends/'), { friends: listFriends() }),
         'layouts/admin',
       ),
     );
@@ -219,7 +242,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/friend-editor',
-        baseData(req, adminSeo('添加友链', '/admin/friends/new/'), { friend: emptyFriend(), isNew: true }),
+        baseData(req, adminSeoForKey(req, 'admin_new_friend', '/admin/friends/new/'), { friend: emptyFriend(), isNew: true }),
         'layouts/admin',
       ),
     );
@@ -231,7 +254,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/friend-editor',
-        baseData(req, adminSeo(friend ? `编辑 ${friend.title}` : '友链', `/admin/friends/${id}/edit/`), {
+        baseData(req, adminSeoRaw(req, friend ? `${t('admin_edit_of', adminLanguage(req))} ${friend.title}` : t('admin_friends', adminLanguage(req)), `/admin/friends/${id}/edit/`), {
           friend: friend ?? { ...emptyFriend(), id: Number.isFinite(id) ? id : 0 },
           isNew: friend === null,
           notFound: friend === null ? String(req.params.id ?? '') : '',
@@ -247,7 +270,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/comments',
-        baseData(req, adminSeo('评论', '/admin/comments/'), { comments: listAllComments() }),
+        baseData(req, adminSeoForKey(req, 'admin_comments', '/admin/comments/'), { comments: listAllComments() }),
         'layouts/admin',
       ),
     );
@@ -257,7 +280,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/visitors',
-        baseData(req, adminSeo('访客', '/admin/visitors/'), {
+        baseData(req, adminSeoForKey(req, 'admin_visitors', '/admin/visitors/'), {
           visitors: listVisitors(),
           pending: listPending(),
           permissions: [...PERMISSIONS],
@@ -276,7 +299,7 @@ export function createAdminPagesRouter(): Router {
    */
   router.get('/settings/', requireAdminPage, async (req, res) => {
     res.type('html').send(
-      await renderPage('admin/settings', baseData(req, adminSeo('站点设置', '/admin/settings/')), 'layouts/admin'),
+      await renderPage('admin/settings', baseData(req, adminSeoForKey(req, 'admin_settings', '/admin/settings/')), 'layouts/admin'),
     );
   });
 
@@ -288,7 +311,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/security',
-        baseData(req, adminSeo('安全', '/admin/security/'), {
+        baseData(req, adminSeoForKey(req, 'admin_security', '/admin/security/'), {
           user,
           totp: {
             enabled: isTotpEnabled(),
@@ -309,7 +332,7 @@ export function createAdminPagesRouter(): Router {
     res.type('html').send(
       await renderPage(
         'admin/imghost',
-        baseData(req, adminSeo('图床', '/admin/imghost/'), { config: maskImghostConfig(readImghostConfig()) }),
+        baseData(req, adminSeoForKey(req, 'admin_imghost', '/admin/imghost/'), { config: maskImghostConfig(readImghostConfig()) }),
         'layouts/admin',
       ),
     );
@@ -317,7 +340,7 @@ export function createAdminPagesRouter(): Router {
 
   router.get('/backup/', requireAdminPage, async (req, res) => {
     res.type('html').send(
-      await renderPage('admin/backup', baseData(req, adminSeo('数据备份', '/admin/backup/')), 'layouts/admin'),
+      await renderPage('admin/backup', baseData(req, adminSeoForKey(req, 'admin_backup', '/admin/backup/')), 'layouts/admin'),
     );
   });
 

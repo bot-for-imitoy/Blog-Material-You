@@ -13,7 +13,8 @@ import path from 'node:path';
 import ejs from 'ejs';
 import { VIEWS_DIR } from '../paths.ts';
 import { escapeHtml, formatDate, formatDateTime, truncate } from '../lib/text.ts';
-import { templateGlobals } from '../site-config.ts';
+import { getSiteSettings, t as translate, templateGlobals } from '../site-config.ts';
+import { DEFAULT_UI_LANGUAGE, UI_LANGUAGE_TAGS, type UiLanguage } from '../lib/ui-strings.ts';
 import { renderMarkdown } from '../lib/markdown.ts';
 import { VERSION } from '../version.ts';
 import { type MediaOptions, mediaSrcset, mediaUrl } from '../media/resize.ts';
@@ -57,6 +58,8 @@ export interface PageSeo {
 export interface RenderData {
   [key: string]: unknown;
   seo?: PageSeo;
+  /** Interface language for this render; defaults to English. */
+  language?: UiLanguage;
   currentPath?: string;
   /** Extra stylesheet hrefs for this page. An object form allows a `media` query. */
   styles?: Array<string | { href: string; media?: string }>;
@@ -96,18 +99,47 @@ function isActiveNav(route: string, currentPath: string): boolean {
   }
 }
 
-const helpers: TemplateHelpers = {
-  h: escapeHtml,
-  formatDate,
-  formatDateTime,
-  truncate,
-  urlEncode: (value) => encodeURIComponent(String(value ?? '')),
-  md: (source) => renderMarkdown(source, true).html,
-  t: (key) => templateGlobals().t(key),
-  isActiveNav,
-  mediaUrl,
-  mediaSrcset,
-};
+/**
+ * Helpers for one render.
+ *
+ * Built per render rather than once, because `t` has to be bound to the language
+ * this page is served in — a module-level `t` would always use the default
+ * catalog and every Chinese page would quietly render English.
+ */
+function helpersFor(language: UiLanguage): TemplateHelpers {
+  return {
+    h: escapeHtml,
+    formatDate,
+    formatDateTime,
+    truncate,
+    urlEncode: (value) => encodeURIComponent(String(value ?? '')),
+    md: (source) => renderMarkdown(source, true).html,
+    t: (key) => translate(key, language),
+    isActiveNav,
+    mediaUrl,
+    mediaSrcset,
+  };
+}
+
+/** Render data defaults shared by both entry points. */
+function renderDefaults(language: UiLanguage): Record<string, unknown> {
+  return {
+    currentPath: '/',
+    styles: [],
+    pageScripts: [],
+    // Cache-busting token for /css and /fonts links (see layouts/public.ejs).
+    // Those are served `immutable` for 7–30 days, so a release has to change the
+    // URL or returning visitors keep the old stylesheet forever.
+    assetVersion: VERSION,
+    // `<html lang>` describes the interface (which is what most of the document
+    // is); the article body carries its own `lang` so it stays correct when the
+    // two differ — an English interface can hold a Chinese article.
+    htmlLang: UI_LANGUAGE_TAGS[language],
+    contentLang: getSiteSettings().language,
+    headExtra: '',
+    bodyClass: '',
+  };
+}
 
 let cachedOptions: ejs.Options | null = null;
 
@@ -123,24 +155,13 @@ function options(): ejs.Options {
 /** Render a single template file to a string. */
 export async function renderView(view: string, data: RenderData = {}): Promise<string> {
   const file = path.join(VIEWS_DIR, `${view}.ejs`);
-  const globals = templateGlobals();
+  const language = (data.language as UiLanguage | undefined) ?? DEFAULT_UI_LANGUAGE;
   return ejs.renderFile(
     file,
     {
-      ...globals,
-      ...helpers,
-      currentPath: '/',
-      styles: [],
-      pageScripts: [],
-      // Cache-busting token for /css and /fonts links (see layouts/public.ejs).
-      // Those are served `immutable` for 7–30 days, so a release has to change
-      // the URL or returning visitors keep the old stylesheet forever.
-      assetVersion: VERSION,
-      // Overridden per-request when the negotiated language is English; the
-      // layout falls back to `site.language` when it is empty.
-      htmlLang: '',
-      headExtra: '',
-      bodyClass: '',
+      ...templateGlobals(language),
+      ...helpersFor(language),
+      ...renderDefaults(language),
       ...data,
     },
     options(),
@@ -157,24 +178,13 @@ export async function renderPage(
   layout = 'layouts/public',
 ): Promise<string> {
   const body = await renderView(view, data);
-  const globals = templateGlobals();
+  const language = (data.language as UiLanguage | undefined) ?? DEFAULT_UI_LANGUAGE;
   return ejs.renderFile(
     path.join(VIEWS_DIR, `${layout}.ejs`),
     {
-      ...globals,
-      ...helpers,
-      currentPath: '/',
-      styles: [],
-      pageScripts: [],
-      // Cache-busting token for /css and /fonts links (see layouts/public.ejs).
-      // Those are served `immutable` for 7–30 days, so a release has to change
-      // the URL or returning visitors keep the old stylesheet forever.
-      assetVersion: VERSION,
-      // Overridden per-request when the negotiated language is English; the
-      // layout falls back to `site.language` when it is empty.
-      htmlLang: '',
-      headExtra: '',
-      bodyClass: '',
+      ...templateGlobals(language),
+      ...helpersFor(language),
+      ...renderDefaults(language),
       ...data,
       body,
     },

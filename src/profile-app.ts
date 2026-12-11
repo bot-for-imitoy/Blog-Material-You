@@ -49,7 +49,10 @@ export async function createProfileApp(): Promise<Express> {
   // The card is the site: `/` and `/profile/` render the same document, so the
   // port works both as a bare host (profile.example.com) and behind a path.
   const render = (req: Request, res: Response, next: express.NextFunction): void => {
-    sendProfilePage(res, { currentPath: req.path })
+    sendProfilePage(res, {
+      currentPath: req.path,
+      acceptLanguage: req.headers['accept-language'],
+    })
       .then((sent) => {
         if (!sent) {
           // `profile.enabled: false` in _config.yml — the card is switched off.

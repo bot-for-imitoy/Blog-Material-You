@@ -19,18 +19,20 @@
    * is emitted as `--admin-accent` in <head> (see below).
    */
   const shell = typeof adminShell === 'undefined' ? true : adminShell;
+  // Labels come from the UI catalog, so the console follows the same negotiated
+  // language as the public site. `t` is bound to that language by the renderer.
   const nav = [
-    { href: '/admin/dashboard/', label: '控制台' },
-    { href: '/admin/posts/', label: '文章' },
-    { href: '/admin/comments/', label: '评论' },
-    { href: '/admin/talks/', label: '动态' },
-    { href: '/admin/friends/', label: '友链' },
-    { href: '/admin/pages/', label: '页面' },
-    { href: '/admin/visitors/', label: '访客' },
-    { href: '/admin/settings/', label: '站点设置' },
-    { href: '/admin/security/', label: '安全' },
-    { href: '/admin/imghost/', label: '图床' },
-    { href: '/admin/backup/', label: '数据备份' },
+    { href: '/admin/dashboard/', label: t('admin_dashboard') },
+    { href: '/admin/posts/', label: t('admin_posts') },
+    { href: '/admin/comments/', label: t('admin_comments') },
+    { href: '/admin/talks/', label: t('admin_talks') },
+    { href: '/admin/friends/', label: t('admin_friends') },
+    { href: '/admin/pages/', label: t('admin_pages') },
+    { href: '/admin/visitors/', label: t('admin_visitors') },
+    { href: '/admin/settings/', label: t('admin_settings') },
+    { href: '/admin/security/', label: t('admin_security') },
+    { href: '/admin/imghost/', label: t('admin_imghost') },
+    { href: '/admin/backup/', label: t('admin_backup') },
   ];
   // `currentPath` is set by every admin route; fall back to '/' defensively.
   const here = typeof currentPath === 'undefined' ? '/' : currentPath;
@@ -65,11 +67,11 @@
   </main>
 <% } else { %>
   <div class="admin-shell" id="admin-shell">
-    <nav class="admin-sidebar" aria-label="后台导航">
+    <nav class="admin-sidebar" aria-label="<%= t('admin_nav_label') %>">
       <div class="admin-sidebar-head">
-        <span class="admin-brand">📝 博客管理</span>
+        <span class="admin-brand"><%= t('admin_brand') %></span>
         <%# Only visible below ~800px, where the link list is collapsed. %>
-        <button type="button" class="btn btn-icon admin-nav-toggle" data-action="toggle-nav" aria-label="打开导航">☰</button>
+        <button type="button" class="btn btn-icon admin-nav-toggle" data-action="toggle-nav" aria-label="<%= t('admin_open_nav') %>">☰</button>
       </div>
       <ul class="admin-nav">
         <% nav.forEach((item) => { %>
@@ -86,8 +88,8 @@
       <div class="admin-sidebar-footer">
         <%# The console lives on its own origin, so the site link must use the
             configured site URL (falls back to "/" when unset). %>
-        <a class="admin-nav-link" href="<%= site.url || '/' %>" target="_blank" rel="noopener noreferrer">查看站点 ↗</a>
-        <button type="button" class="btn btn-outline" data-action="logout">退出登录</button>
+        <a class="admin-nav-link" href="<%= site.url || '/' %>" target="_blank" rel="noopener noreferrer"><%= t('admin_view_site') %></a>
+        <button type="button" class="btn btn-outline" data-action="logout"><%= t('admin_logout') %></button>
       </div>
     </nav>
 
@@ -105,11 +107,11 @@
     need an inline handler. It is rendered on every admin page (including
     login/setup) so the client always has a dialog to fall back on. %>
 <dialog id="admin-confirm" class="admin-dialog" aria-labelledby="admin-confirm-title">
-  <h2 id="admin-confirm-title" class="admin-dialog-title">确认操作</h2>
-  <p id="admin-confirm-text" class="admin-dialog-text">确定要执行此操作吗？</p>
+  <h2 id="admin-confirm-title" class="admin-dialog-title"><%= t('admin_confirm_title') %></h2>
+  <p id="admin-confirm-text" class="admin-dialog-text"><%= t('admin_confirm_text') %></p>
   <div class="admin-dialog-actions">
-    <button type="button" class="btn btn-outline" data-action="dialog-cancel">取消</button>
-    <button type="button" class="btn btn-primary" data-action="dialog-confirm">确定</button>
+    <button type="button" class="btn btn-outline" data-action="dialog-cancel"><%= t('cancel') %></button>
+    <button type="button" class="btn btn-primary" data-action="dialog-confirm"><%= t('admin_confirm_btn') %></button>
   </div>
 </dialog>
 </body>

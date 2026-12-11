@@ -393,6 +393,34 @@ The font is licensed under the **SIL Open Font License 1.1**; the license text s
 next to the files as `blog/public/fonts/OFL.txt`.
 
 
+## Interface language (UI strings)
+
+The interface text lives in `src/lib/ui-strings.ts`, as **two complete catalogs — English and Chinese**. English is both the default and the fallback: when the browser asks for a language we do not ship, the page renders in English rather than blank or showing raw keys. The two catalogs must share exactly the same keys, which `npm test` enforces (`src/lib/ui-strings.test.ts`).
+
+**How it is chosen**: the `Accept-Language` header, in q-value order, picks the first language we ship *and* the config allows; if there is none, it falls back to `language.ui` in `_config.yml` (default `en`). It shares the same header parser as the article-language decision, but the **interface and the article are two independent choices**:
+
+| Browser language | UI strings | Article with `content_en` | Article without |
+|---|---|---|---|
+| `en` / `en-US` | English | **English** | Chinese |
+| `zh` / `zh-CN` | Chinese | Chinese | Chinese |
+| anything else (fr, ja, …) | English (fallback) | **English** — readable beats unreadable | Chinese (original) |
+| no `Accept-Language` (curl, crawlers, static build) | English | Chinese | Chinese |
+
+`<html lang>` states the **interface** language; the article's `.markdown-content` carries its own `lang`, so "English interface + Chinese article" is described correctly on both.
+
+**Config** (`_config.yml`):
+
+```yaml
+language:
+  ui: en                # interface language when the browser's is unavailable
+  available: [en, zh]   # languages the negotiation may pick; narrow it to pin one
+  content: zh-CN        # default language of article bodies
+```
+
+The legacy form `language: zh-CN` (a bare string) still works and means `content`; `ui` and `available` keep their defaults. Each `menu[].text` accepts three forms: a catalog key (`nav_home`, follows the language), a literal (identical everywhere), or `{ en: Home, zh: 首页 }`.
+
+Overrides under `strings:` are **site-level rewording** and apply to every language — they are not translations. Only en and zh catalogs ship: adding a language means adding a complete third catalog.
+
 ## Seamless navigation
 
 Clicking an internal link does not reload the page. The document is fetched in

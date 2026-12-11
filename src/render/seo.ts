@@ -13,9 +13,20 @@ import { getPost } from '../content/posts.ts';
 import { getPage } from '../content/pages.ts';
 import type { PageSeo } from './engine.ts';
 import type { ContentLanguage } from '../lib/locale.ts';
+import { DEFAULT_UI_LANGUAGE, UI_STRINGS, type UiLanguage } from '../lib/ui-strings.ts';
 import { buildSeo } from './engine.ts';
 
 const DESC_LIMIT = 200;
+
+/** Localised meta text for one route; `zh`/`en` pick the catalog entry. */
+function ui(lang: ContentLanguage, key: string): string {
+  return UI_STRINGS[lang]?.[key] ?? UI_STRINGS[DEFAULT_UI_LANGUAGE]?.[key] ?? key;
+}
+
+/** Pick a literal per language, for the few strings that are not catalog keys. */
+function pick(lang: ContentLanguage, zh: string, en: string): string {
+  return lang === 'en' ? en : zh;
+}
 
 function site(): { title: string; desc: string } {
   const settings = getSiteSettings();
@@ -56,24 +67,30 @@ export function seoForRoute(route: string, lang: ContentLanguage = 'zh'): PageSe
         canonical: path,
       });
     }
-    return buildSeo({ title: `404 - ${siteTitle}`, desc: '页面未找到', canonical: path });
+    return buildSeo({ title: `404 - ${siteTitle}`, desc: ui(lang, 'page_404_desc'), canonical: path });
   }
 
   // Static pages
   const pages = getPage(path.replace(/^\/+|\/+$/g, ''));
+  // Tab titles come from the UI catalog, so the browser tab matches the rest of
+  // the interface rather than the content language.
+  const label = (key: string) => `${ui(lang, key)} - ${siteTitle}`;
   const staticRoutes: Record<string, { title: string; desc: string }> = {
-    '/posts/': { title: `文章 - ${siteTitle}`, desc: '博客所有文章' },
-    '/profile/': { title: `关于我 - ${siteTitle}`, desc: '个人名片与导航' },
-    '/tags/': { title: `标签 - ${siteTitle}`, desc: '博客所有标签' },
-    '/categories/': { title: `分类 - ${siteTitle}`, desc: '博客所有分类' },
-    '/archives/': { title: `归档 - ${siteTitle}`, desc: '所有已归档文章' },
-    '/friends/': { title: `友链 - ${siteTitle}`, desc: '友情链接' },
-    '/about/': { title: `关于 - ${siteTitle}`, desc: siteDesc },
-    '/talks/': { title: `动态 - ${siteTitle}`, desc: '动态' },
-    '/status/': { title: `状态 - ${siteTitle}`, desc: '系统状态与设备信息' },
-    '/auth/': { title: `身份验证 - ${siteTitle}`, desc: '访客认证' },
-    '/2048/': { title: `2048 - ${siteTitle}`, desc: '2048 小游戏' },
-    '/search/': { title: `搜索 - ${siteTitle}`, desc: '搜索博客文章' },
+    '/posts/': { title: label('page_posts'), desc: ui(lang, 'page_posts_desc') },
+    '/profile/': {
+      title: label('nav_about'),
+      desc: pick(lang, '个人名片与导航', 'Personal card and links'),
+    },
+    '/tags/': { title: label('page_tags'), desc: ui(lang, 'page_tags_desc') },
+    '/categories/': { title: label('page_categories'), desc: ui(lang, 'page_categories_desc') },
+    '/archives/': { title: label('page_archives'), desc: ui(lang, 'page_archives_desc') },
+    '/friends/': { title: label('page_friends'), desc: ui(lang, 'page_friends_desc') },
+    '/about/': { title: label('nav_about'), desc: siteDesc },
+    '/talks/': { title: label('page_moments'), desc: ui(lang, 'page_moments_desc') },
+    '/status/': { title: label('page_status'), desc: ui(lang, 'page_status_desc') },
+    '/auth/': { title: label('page_auth'), desc: ui(lang, 'authDesc') },
+    '/2048/': { title: label('game_new_game'), desc: pick(lang, '2048 小游戏', 'The 2048 game') },
+    '/search/': { title: label('search_title'), desc: ui(lang, 'search_desc') },
     '/': { title: siteTitle, desc: siteDesc },
   };
 
@@ -87,7 +104,7 @@ export function seoForRoute(route: string, lang: ContentLanguage = 'zh'): PageSe
     const tag = decodeURIComponent(tagMatch[1]);
     return buildSeo({
       title: `${tag} - ${siteTitle}`,
-      desc: `「${tag}」标签下的文章`,
+      desc: pick(lang, `「${tag}」标签下的文章`, `Posts tagged “${tag}”`),
       canonical: `/tags/${encodeURIComponent(tag)}/`,
     });
   }
@@ -96,7 +113,7 @@ export function seoForRoute(route: string, lang: ContentLanguage = 'zh'): PageSe
     const category = decodeURIComponent(catMatch[1]);
     return buildSeo({
       title: `${category} - ${siteTitle}`,
-      desc: `「${category}」分类下的文章`,
+      desc: pick(lang, `「${category}」分类下的文章`, `Posts in “${category}”`),
       canonical: `/categories/${encodeURIComponent(category)}/`,
     });
   }
@@ -115,7 +132,7 @@ export function seoForRoute(route: string, lang: ContentLanguage = 'zh'): PageSe
 }
 
 /** SEO for the 404 view. */
-export function seoForNotFound(route = '/'): PageSeo {
+export function seoForNotFound(route = '/', lang: ContentLanguage = 'zh'): PageSeo {
   const { title } = site();
-  return buildSeo({ title: `404 - ${title}`, desc: '你访问的页面不存在。', canonical: route });
+  return buildSeo({ title: `404 - ${title}`, desc: ui(lang, 'page_404_desc'), canonical: route });
 }

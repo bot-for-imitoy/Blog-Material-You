@@ -92,6 +92,42 @@ export function resolveLanguage(
 }
 
 /**
+ * The language a document body should be rendered in, given what the reader
+ * prefers and whether an English translation exists.
+ *
+ * The rules, in order:
+ *   1. the reader prefers Chinese (and we have it)      → Chinese, the original;
+ *   2. the reader prefers English and a translation     → English;
+ *   3. the reader prefers a language we do not publish  → the translation, if
+ *      there is one, because a language they did not ask for but can probably
+ *      read beats one they cannot;
+ *   4. otherwise                                        → the fallback (Chinese),
+ *      which is also what a request with no `Accept-Language` gets, so crawlers
+ *      and the static build stay on the original.
+ *
+ * Rule 3 is the case worth spelling out: a French reader gets the English
+ * article when one exists and the Chinese original when it does not — while the
+ * *interface* is English in both cases.
+ */
+export function resolveContentLanguage(
+  header: string | undefined | null,
+  hasEnglish: boolean,
+  fallback: ContentLanguage = 'zh',
+): ContentLanguage {
+  const tags = parseAcceptLanguage(header);
+  for (const tag of tags) {
+    const language = supportedLanguage(tag);
+    if (language === 'zh') return 'zh';
+    if (language === 'en') return hasEnglish ? 'en' : 'zh';
+  }
+  // No supported language in the header at all. An empty header means "no
+  // opinion" (curl, crawlers) rather than "some other language", so those stay
+  // on the fallback.
+  if (tags.length > 0 && hasEnglish) return 'en';
+  return fallback;
+}
+
+/**
  * The English variant of a document, or `null` when there is none.
  *
  * "Has an English version" means **the body exists**: `content_en` non-empty

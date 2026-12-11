@@ -21,11 +21,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { buildColorScheme, type ColorScheme } from './lib/color-scheme.ts';
+import {
+  DEFAULT_UI_LANGUAGE,
+  UI_LANGUAGES,
+  UI_STRINGS,
+  UI_STRINGS_EN,
+  uiCatalog,
+  resolveUiLanguage,
+  type UiLanguage,
+} from './lib/ui-strings.ts';
+import type { ContentLanguage } from './lib/locale.ts';
 import { CONFIG_MASTER_FILE, ROOT, SITE_URL } from './paths.ts';
 
 /** One sidebar / navigation entry. */
 export interface MenuItem {
+  /**
+   * The label. Three forms are accepted in `_config.yml`:
+   *   text: nav_home                       → a catalog key, translated per language
+   *   text: 首页                            → a literal, identical in every language
+   *   text: { en: Home, zh: 首页 }          → one literal per language
+   * `templateGlobals(language)` resolves it, so templates keep reading `text`.
+   */
   text: string;
+  /** Literal label per language, when the config gave an object. */
+  textByLang?: Partial<Record<UiLanguage, string>>;
   icon: string;
   route: string;
   /** Optional UI-string KEY used as the page title for this route. */
@@ -109,8 +128,24 @@ export interface SiteSettings {
   description: string;
   keywords: string[];
   author: string;
-  /** BCP-47 language tag, written into <html lang="…">. */
+  /**
+   * BCP-47 tag of the *content* language: the Markdown bodies are written in it,
+   * and it is what a document without `content_en` is assumed to be. Kept as a
+   * plain string so an existing `_config.yml` keeps working; `languages` below is
+   * the structured form (see `normaliseLanguage`).
+   */
   language: string;
+  /**
+   * Interface and content language settings.
+   *
+   * `ui` is the fallback the interface uses when the browser offers nothing we
+   * ship — English unless the config says otherwise. `available` limits which
+   * catalogs the Accept-Language negotiation may pick, so a deployment can pin
+   * the interface to one language by narrowing this list. `content` is the
+   * default language of article bodies; the English variant is still opt-in per
+   * document via `content_en`.
+   */
+  languages: LanguageSettings;
   /** Canonical base URL (used by canonical tags, sitemap and RSS). */
   url: string;
 
@@ -132,243 +167,34 @@ export interface SiteSettings {
   profile: ProfileSettings;
 
   // ===== UI strings =====
-  /** Overrides merged over the built-in dictionary in `DEFAULT_STRINGS`. */
-  strings: Record<string, string>;
+  /** Overrides merged over the built-in catalogs in `lib/ui-strings.ts`. */
+  strings: StringOverrides;
 }
 
-/**
- * Built-in UI strings. `_config.yml` can override any of them under `strings:`,
- * which keeps the defaults complete (no template ever renders a missing key)
- * while letting a site re-word anything without touching code.
- */
-export const DEFAULT_STRINGS: Record<string, string> = {
-  title: 'Blog Material You',
-  desc: '暂无简介',
-  avatar: '/img/avatar.svg',
-  copyright: '© 2025 Blog Material You',
+/** Interface / content language settings (see `SiteSettings.languages`). */
+export interface LanguageSettings {
+  /** Fallback interface language when the browser's choice is not available. */
+  ui: UiLanguage;
+  /** Catalogs the negotiation may choose from. Empty means "everything shipped". */
+  available: UiLanguage[];
+  /** Default language of article bodies. */
+  content: ContentLanguage;
+}
 
-  loading: '加载中...',
-  load_failed: '加载失败',
-  network_error: '网络错误，请检查网络连接',
-  back: '返回',
-  submit: '提交',
-  reply: '回复',
-  save: '保存',
-  cancel: '取消',
-  delete: '删除',
-  edit: '编辑',
+/** UI string overrides from `_config.yml`, applied on top of every catalog. */
+export type StringOverrides = Record<string, string>;
 
-  nav_home: '首页',
-  nav_posts: '文章',
-  nav_tags: '标签',
-  nav_categories: '分类',
-  nav_moments: '动态',
-  nav_about: '关于',
-  nav_archives: '归档',
-  nav_friends: '友链',
-
-  page_posts: '文章',
-  page_posts_desc: '博客全部文章',
-  page_tags: '标签',
-  page_tags_desc: '博客全部标签',
-  page_categories: '分类',
-  page_categories_desc: '博客全部分类',
-  page_moments: '动态',
-  page_moments_desc: '最新动态',
-  page_archives: '归档',
-  page_archives_desc: '全部归档文章',
-  page_friends: '友链',
-  page_friends_desc: '我的朋友们',
-  page_status: '状态',
-  page_status_desc: '服务状态',
-  page_auth: '身份验证',
-  authDesc: '使用邮箱验证身份，解锁更多功能。',
-
-  no_posts: '暂无文章',
-  no_comments: '暂无评论',
-  no_talks: '暂无动态',
-  no_friends: '暂无友链',
-  forward: '阅读全文',
-  postsYear: '',
-  write_comment: '写评论',
-  commentTitle: '评论',
-  // Heading of the comment section once the browser has counted the thread.
-  // `{n}` is substituted by js/comments.js, the same way `search_results_for`
-  // is by js/search.js — the count cannot be rendered on the server because the
-  // list is fetched after the page has loaded.
-  comment_count: '{n} 条评论',
-
-  nickName: '昵称',
-  email: '邮箱',
-  website: '网站（可选）',
-  commentContent: '评论内容',
-  commentSuccess: '评论提交成功',
-  // Fallback only: when the server explains itself ("邮箱格式不正确",
-  // "昵称过长…") that wording is shown instead. A bare "提交失败" with no
-  // reason was the whole problem — a visitor whose 网站 field read `example.com`
-  // saw it and had nothing to act on.
-  commentFail: '评论提交失败',
-  // Checks js/comments.js runs before sending, so an obvious mistake costs no
-  // round trip. Kept in sync with validateComment() in src/store/comments.ts.
-  commentRequired: '请填写昵称、邮箱和评论内容',
-  commentBadEmail: '邮箱格式不正确',
-  commentBadLink: '网站格式不正确，可以只填 example.com',
-  // `{n}` is the Retry-After the server sends with a 429.
-  commentRateLimited: '评论太频繁了，请 {n} 秒后再试',
-  networkError: '网络错误，请检查网络连接',
-
-  // The comment form's privacy switch. `commentPrivacyNotice` has to stay
-  // accurate about what is actually collected: see `submitComment()` in
-  // js/comments.js (it drops the User-Agent) and README.md ("Comment privacy").
-  commentPrivacyToggle: '不展示我的信息',
-  commentPrivacyNotice:
-    '提交时会根据你填写的信息记录昵称、邮箱、网址，以及浏览器标识等浏览信息，仅用于统计和展示评论，不会用于其它用途。我们尊重你的隐私：开启上方开关后，将不再收集浏览器标识等浏览信息。',
-
-  status: '状态',
-  statusDesc: '服务状态',
-  cpr: '© 2025 Blog Material You',
-  server_online: '在线',
-  server_offline: '离线',
-
-  tag_posts_desc: '标签为',
-  cat_posts_desc: '分类为',
-
-  page_404_title: '404 — 页面未找到',
-  page_404_desc: '你访问的页面不存在。',
-
-  // Search
-  search_title: '搜索',
-  search_desc: '在全部文章中查找',
-  search_placeholder: '输入关键词…',
-  search_button: '搜索',
-  search_hint: '支持标题、标签、分类与正文；多个关键词用空格分隔。',
-  search_empty: '请输入关键词开始搜索。',
-  search_no_results: '没有找到匹配的文章。',
-  search_results_for: '找到 {n} 篇与「{q}」相关的文章',
-  search_archived: '已归档',
-  search_clear: '清空',
-
-  admin_title: '博客后台',
-  admin_login_title: '博客后台登录',
-  admin_login_btn: '登录',
-  admin_login_error: '用户名或密码错误',
-  admin_logout: '退出登录',
-  admin_dashboard: '控制台',
-  admin_posts: '文章',
-  admin_comments: '评论',
-  admin_talks: '动态',
-  admin_friends: '友链',
-  admin_pages: '页面',
-  admin_security: '安全',
-  admin_imghost: '图床',
-  admin_backup: '数据备份',
-  admin_new_post: '新建文章',
-  admin_new_talk: '发布动态',
-  admin_new_friend: '添加友链',
-  admin_new_page: '新建页面',
-  admin_edit_post: '编辑文章',
-  admin_edit_page: '编辑页面',
-  admin_save: '保存',
-  admin_delete: '删除',
-  admin_archive: '归档',
-  admin_unarchive: '取消归档',
-  admin_archived: '已归档',
-  admin_recent_posts: '最近文章',
-  admin_no_posts: '暂无文章，点击“新建文章”开始吧',
-  admin_no_comments: '暂无评论',
-  admin_no_talks: '暂无动态',
-  admin_no_friends: '暂无友链',
-  admin_no_pages: '暂无页面',
-  admin_comment_title_placeholder: '「」的评论',
-  admin_page_editor_title: '编辑页面',
-  admin_friend_editor_title: '编辑友链',
-  admin_setup_title: '初始化设置',
-  admin_setup_desc: '创建管理员账号',
-  admin_setup_btn: '创建管理员',
-  admin_totp_enabled: '已启用',
-  admin_totp_disabled: '未启用',
-  admin_totp_enable: '启用两步验证',
-  admin_totp_disable: '关闭两步验证',
-  admin_totp_verify: '验证并启用',
-  admin_totp_regenerate: '重新生成',
-  admin_totp_cancel: '取消',
-  admin_totp_secret_label: '密钥',
-  admin_totp_code_label: '验证码',
-  admin_totp_code_placeholder: '输入 6 位验证码',
-  admin_totp_status: '状态',
-  admin_totp_save_warning: '关闭前请保存密钥，否则将无法登录！',
-  admin_totp_verify_help: '使用 Google Authenticator、Authy、1Password 等应用扫描二维码，然后输入 6 位验证码。',
-  admin_totp_disabled_help: '启用后，登录需要密码 + 验证器应用中的 6 位验证码。',
-  admin_change_password: '修改密码',
-  admin_current_password: '当前密码',
-  admin_new_username: '新用户名（可选）',
-  admin_new_password: '新密码',
-  admin_confirm_password: '确认密码',
-  admin_save_changes: '保存修改',
-  admin_post_count: '文章',
-  admin_comment_count: '评论',
-  admin_tag_count: '标签',
-
-  editor_slug: '标识（Slug）',
-  editor_title: '标题',
-  editor_date: '日期',
-  editor_cover: '封面 URL',
-  editor_tags: '标签（逗号分隔）',
-  editor_cats: '分类（逗号分隔）',
-  editor_content: '内容',
-  editor_english: '英文',
-
-  friend_name: '名称',
-  friend_url: '链接',
-  friend_descr: '描述',
-  friend_avatar: '头像',
-  friend_sort: '排序',
-
-  totp_title: '两步验证',
-  totp_manual_secret: '手动输入密钥',
-  totp_copy_secret: '复制',
-  totp_copied: '已复制',
-
-  game_score: '得分',
-  game_best: '最高分',
-  game_new_game: '新游戏',
-
-  admin_permissions: '权限：',
-  admin_permissions_none: '无',
-
-  status_uptime: '运行时长',
-  status_memory: '内存占用',
-  status_node: 'Node.js 版本',
-  status_posts: '文章数',
-  status_comments: '评论数',
-  status_talks: '动态数',
-  status_friends: '友链数',
-  status_registered: '已注册用户',
-  status_disk: '内容目录',
-
-  auth_check: '验证',
-  auth_email_label: '邮箱地址',
-  auth_email_placeholder: 'you@example.com',
-  auth_registered: '已通过验证',
-  auth_not_registered: '该邮箱尚未注册，可提交申请等待管理员审核',
-  auth_register_submitted: '注册请求已提交，请等待管理员审核',
-  auth_logout: '退出验证',
-  auth_invalid_email: '邮箱格式不正确',
-  auth_required: '请先完成邮箱验证',
-  auth_no_permission: '无权限查看该内容',
-  auth_permissions: '当前权限',
-};
 
 /** Default sidebar / navigation menu, mirroring the original site. */
 export const DEFAULT_MENU: MenuItem[] = [
-  { text: '首页', icon: '/icon/home.svg', route: '/' },
-  { text: '文章', pageTitle: 'page_posts', pageDesc: 'page_posts_desc', icon: '/icon/article.svg', route: '/posts/' },
-  { text: '标签', pageTitle: 'page_tags', pageDesc: 'page_tags_desc', icon: '/icon/tag.svg', route: '/tags/' },
-  { text: '分类', pageTitle: 'page_categories', pageDesc: 'page_categories_desc', icon: '/icon/category.svg', route: '/categories/' },
-  { text: '动态', pageTitle: 'page_moments', pageDesc: 'page_moments_desc', icon: '/icon/chat.svg', route: '/talks/' },
+  { text: 'nav_home', icon: '/icon/home.svg', route: '/' },
+  { text: 'nav_posts', pageTitle: 'page_posts', pageDesc: 'page_posts_desc', icon: '/icon/article.svg', route: '/posts/' },
+  { text: 'nav_tags', pageTitle: 'page_tags', pageDesc: 'page_tags_desc', icon: '/icon/tag.svg', route: '/tags/' },
+  { text: 'nav_categories', pageTitle: 'page_categories', pageDesc: 'page_categories_desc', icon: '/icon/category.svg', route: '/categories/' },
+  { text: 'nav_moments', pageTitle: 'page_moments', pageDesc: 'page_moments_desc', icon: '/icon/chat.svg', route: '/talks/' },
   { text: '关于', icon: '/icon/person.svg', route: '/about/' },
-  { text: '归档', pageTitle: 'page_archives', pageDesc: 'page_archives_desc', icon: '/icon/archive.svg', route: '/archives/' },
-  { text: '友链', pageTitle: 'page_friends', pageDesc: 'page_friends_desc', icon: '/icon/friends.svg', route: '/friends/' },
+  { text: 'nav_archives', pageTitle: 'page_archives', pageDesc: 'page_archives_desc', icon: '/icon/archive.svg', route: '/archives/' },
+  { text: 'nav_friends', pageTitle: 'page_friends', pageDesc: 'page_friends_desc', icon: '/icon/friends.svg', route: '/friends/' },
 ];
 
 /** The one configuration file. Overridable with BMY_CONFIG_FILE. */
@@ -384,7 +210,7 @@ export const CONFIG_FILE = process.env.BMY_CONFIG_FILE
 export const DEFAULT_PROFILE: ProfileSettings = {
   enabled: true,
   accent: '',
-  avatar: DEFAULT_STRINGS.avatar!,
+  avatar: UI_STRINGS_EN.avatar!,
   greeting: 'Hi, I am',
   name: 'Your Name',
   tagline: '这里是我的名片与导航',
@@ -414,17 +240,91 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   music: { title: '', artist: '', cover: '', audio: '', embed: '' },
 };
 
+/** BCP-47 tag written into `<html lang>` / feeds, per content language. */
+const CONTENT_LANGUAGE_TAGS: Record<ContentLanguage, string> = { en: 'en', zh: 'zh-CN' };
+
+/**
+ * The tag to report for the site's content language.
+ *
+ * A legacy `language: ja-JP` string is reported back verbatim (someone may have
+ * set a tag we do not translate, and overwriting it would be rude); the
+ * structured form reports its `content` language as a proper tag.
+ */
+function languageTagOf(raw: unknown, languages: LanguageSettings): string {
+  if (typeof raw === 'string' && raw.trim() !== '') return raw.trim();
+  return CONTENT_LANGUAGE_TAGS[languages.content];
+}
+
+/** Coerce one value onto a UI language we ship, or `null` when it is not one. */
+function asUiLanguage(value: unknown): UiLanguage | null {
+  if (typeof value !== 'string') return null;
+  const primary = value.trim().toLowerCase().split('-')[0];
+  return (UI_LANGUAGES as readonly string[]).includes(primary) ? (primary as UiLanguage) : null;
+}
+
+/** Coerce one value onto a content language, keeping Chinese as the default. */
+function asContentLanguage(value: unknown): ContentLanguage | null {
+  if (typeof value !== 'string') return null;
+  const primary = value.trim().toLowerCase().split('-')[0];
+  return primary === 'en' || primary === 'zh' ? primary : null;
+}
+
+/**
+ * Parse the `language:` key.
+ *
+ * Two shapes are accepted, because the old one is a plain BCP-47 string that
+ * existing `_config.yml` files (and the admin console) already write:
+ *
+ *   language: zh-CN                       # legacy: content language only
+ *   language:                             # structured
+ *     ui: en                              # fallback interface language
+ *     available: [en, zh]                 # catalogs the browser may choose from
+ *     content: zh                         # default language of article bodies
+ *
+ * A bare string keeps its old meaning (the content language) and gets the
+ * documented defaults for the rest, so nothing has to be migrated.
+ */
+export function parseLanguageConfig(raw: unknown, base: LanguageSettings): LanguageSettings {
+  if (typeof raw === 'string') {
+    return {
+      ui: base.ui,
+      available: base.available,
+      content: asContentLanguage(raw) ?? base.content,
+    };
+  }
+  if (!raw || typeof raw !== 'object') return base;
+  const node = raw as Record<string, unknown>;
+
+  // An explicit `available` list is honoured, but filtered to languages that
+  // actually ship a catalog — listing `fr` would otherwise leave the UI with no
+  // text at all. An empty result falls back to everything shipped.
+  const requested = Array.isArray(node.available)
+    ? node.available.map(asUiLanguage).filter((value): value is UiLanguage => value !== null)
+    : [];
+  const available = requested.length > 0 ? [...new Set(requested)] : base.available;
+
+  const ui = asUiLanguage(node.ui) ?? base.ui;
+  return {
+    // Keep the fallback inside `available`, or the negotiation could return a
+    // language the config deliberately excluded.
+    ui: available.includes(ui) ? ui : available[0]!,
+    available,
+    content: asContentLanguage(node.content) ?? asContentLanguage(node.default) ?? base.content,
+  };
+}
+
 function defaultSettings(): SiteSettings {
   return {
-    title: DEFAULT_STRINGS.title!,
-    subtitle: DEFAULT_STRINGS.desc!,
+    title: UI_STRINGS_EN.title!,
+    subtitle: UI_STRINGS_EN.desc!,
     description: '暂无简介',
     keywords: [],
     author: '',
     language: 'zh-CN',
+    languages: { ui: DEFAULT_UI_LANGUAGE, available: [...UI_LANGUAGES], content: 'zh' },
     url: SITE_URL,
-    avatar: DEFAULT_STRINGS.avatar!,
-    copyright: DEFAULT_STRINGS.copyright!,
+    avatar: UI_STRINGS_EN.avatar!,
+    copyright: UI_STRINGS_EN.copyright!,
     github: 'https://github.com/yourname/blog',
     themeColor: '#ff006a',
     menu: DEFAULT_MENU,
@@ -552,13 +452,24 @@ function toMenuItem(raw: unknown): MenuItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
   const route = text(entry.route, '');
-  const label = text(entry.text, '');
+  // `text` may be a catalog key, a literal, or `{ en, zh }`. Store whatever was
+  // given; the language-specific resolution happens per render.
+  const rawText = entry.text;
+  const byLang: Partial<Record<UiLanguage, string>> = {};
+  if (rawText && typeof rawText === 'object' && !Array.isArray(rawText)) {
+    for (const language of UI_LANGUAGES) {
+      const value = (rawText as Record<string, unknown>)[language];
+      if (typeof value === 'string' && value !== '') byLang[language] = value;
+    }
+  }
+  const label = typeof rawText === 'string' ? rawText.trim() : Object.values(byLang)[0] ?? '';
   if (route === '' || label === '') return null;
   const item: MenuItem = {
     text: label,
     icon: text(entry.icon, '/icon/article.svg'),
     route,
   };
+  if (Object.keys(byLang).length > 0) item.textByLang = byLang;
   const pageTitle = text(entry.pageTitle ?? entry.page_title, '');
   if (pageTitle) item.pageTitle = pageTitle;
   const pageDesc = text(entry.pageDesc ?? entry.page_desc, '');
@@ -657,6 +568,9 @@ function normalise(raw: Record<string, unknown>): SiteSettings {
   const profile = (raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) as Record<string, unknown>;
 
   const subtitle = text(raw.subtitle ?? raw.desc, base.subtitle);
+  // `language:` accepts a legacy BCP-47 string or the structured form; both end
+  // up here so `settings.language` stays a tag whatever the shape was.
+  const language = parseLanguageConfig(raw.language, base.languages);
   return {
     title: text(raw.title, base.title),
     subtitle,
@@ -665,7 +579,8 @@ function normalise(raw: Record<string, unknown>): SiteSettings {
     description: text(raw.description, subtitle),
     keywords: stringList(raw.keywords),
     author: text(raw.author, base.author),
-    language: text(raw.language, base.language),
+    language: languageTagOf(raw.language, language),
+    languages: language,
     // The canonical URL is the one setting that a deployment may need to
     // override without editing a tracked file (e.g. a container behind a
     // different hostname), so an explicitly set BMY_SITE_URL wins over the
@@ -700,6 +615,38 @@ function normalise(raw: Record<string, unknown>): SiteSettings {
   };
 }
 
+/**
+ * The label a menu entry shows in a given language.
+ *
+ * Precedence: an explicit per-language literal from the config, then the entry's
+ * `text` interpreted as a catalog key, then the literal as written. The catalog
+ * step is what lets `text: nav_home` follow the interface language while a
+ * hand-written `text: 关于我` stays exactly as the owner wrote it.
+ */
+export function menuLabel(item: MenuItem, language: UiLanguage): string {
+  const explicit = item.textByLang?.[language];
+  if (explicit !== undefined) return explicit;
+  if (item.textByLang) {
+    // Object form without this language: prefer the fallback language, else the
+    // first one given, rather than showing nothing.
+    return item.textByLang[DEFAULT_UI_LANGUAGE] ?? item.text;
+  }
+  const fromCatalog = UI_STRINGS[language]?.[item.text] ?? UI_STRINGS_EN[item.text];
+  return fromCatalog ?? item.text;
+}
+
+/**
+ * The interface language a request should be rendered in.
+ *
+ * One helper so the public site, the admin console and the profile card cannot
+ * drift apart: they all read `languages.ui` / `languages.available` from the same
+ * config and the same `Accept-Language` header.
+ */
+export function requestLanguage(header: string | undefined | null): UiLanguage {
+  const { languages } = getSiteSettings();
+  return resolveUiLanguage(header, languages.ui, languages.available);
+}
+
 /** Current site settings (cached per `_config.yml` mtime). */
 export function getSiteSettings(): SiteSettings {
   return normalise(readConfigFile());
@@ -715,9 +662,14 @@ export function invalidateConfig(): void {
  * dictionary, and an unknown key returns itself so a typo is visible rather
  * than blank.
  */
-export function t(key: string): string {
+export function t(key: string, language: UiLanguage = DEFAULT_UI_LANGUAGE): string {
   const settings = getSiteSettings();
-  return settings.strings[key] ?? DEFAULT_STRINGS[key] ?? key;
+  return (
+    settings.strings[key] ??
+    UI_STRINGS[language]?.[key] ??
+    UI_STRINGS_EN[key] ??
+    key
+  );
 }
 
 /** Everything the templates need, assembled once per render. */
@@ -746,10 +698,13 @@ export interface TemplateGlobals {
    */
   colorScheme: ColorScheme;
   t: (key: string) => string;
+  /** The catalog in play, already merged with `strings:` overrides. */
   strings: Record<string, string>;
+  /** The interface language this render was assembled for. */
+  language: UiLanguage;
 }
 
-export function templateGlobals(): TemplateGlobals {
+export function templateGlobals(language: UiLanguage = DEFAULT_UI_LANGUAGE): TemplateGlobals {
   const settings = getSiteSettings();
   return {
     site: {
@@ -765,12 +720,18 @@ export function templateGlobals(): TemplateGlobals {
       github: settings.github,
       themeColor: settings.themeColor,
     },
-    menu: settings.menu,
+    menu: settings.menu.map((item) => ({
+      ...item,
+      text: menuLabel(item, language),
+    })),
     features: settings.features,
     profile: settings.profile,
     colorScheme: buildColorScheme(settings.themeColor),
-    t,
-    strings: { ...DEFAULT_STRINGS, ...settings.strings },
+    // Bound to the negotiated language: templates call `t('key')` and never have
+    // to know which catalog is in play.
+    t: (key: string) => t(key, language),
+    strings: uiCatalog(language, settings.strings),
+    language,
   };
 }
 
@@ -798,6 +759,6 @@ export function publicSiteConfig(): Record<string, unknown> {
     excerpt: settings.excerpt,
     rssLimit: settings.rssLimit,
     profile: settings.profile,
-    strings: { ...DEFAULT_STRINGS, ...settings.strings },
+    strings: uiCatalog(settings.languages.ui, settings.strings),
   };
 }

@@ -45,7 +45,7 @@
   <hr>
   <!-- Rendered on the server by markdown-it, so the article is fully
        indexable and readable without JavaScript. -->
-  <div class="markdown-content" data-post-slug="<%= post.slug %>"><%- contentHtml %></div>
+  <div class="markdown-content" lang="<%= contentLang %>" data-post-slug="<%= post.slug %>"><%- contentHtml %></div>
   <hr>
 
   <% if (commentsEnabled) { %>

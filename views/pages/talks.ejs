@@ -10,7 +10,7 @@
   <% (talks || []).forEach(function (talk) { %>
   <hr>
   <div class="talk-item">
-    <div class="markdown-content"><%- talk.html %></div>
+    <div class="markdown-content" lang="<%= contentLang %>"><%- talk.html %></div>
     <span class="talk-time"><%= formatDateTime(talk.createTime) %></span>
   </div>
   <% }); %>

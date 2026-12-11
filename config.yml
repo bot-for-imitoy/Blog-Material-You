@@ -30,8 +30,25 @@ keywords: []
 # 作者名。写入 meta author。留空则不输出。
 author: ''
 
-# 页面语言，写入 <html lang="…">。
-language: zh-CN
+# ===== 语言 =====
+# 界面文案有两套完整目录（英文 / 中文），文章正文按下面 content 的规定判断。
+#
+#   ui         界面文字的默认语言：浏览器语言不在 available 里时用它。
+#              英文是常量默认值，所以这里的 en 通常是多余的，写出来便于阅读。
+#   available  允许按浏览器 Accept-Language 挑选的界面语言。只有 en / zh 两套
+#              文案；留空表示「全部可用」。想强制单一语言就把这里收窄成一个。
+#   content    文章正文的默认语言：没有 content_en 的文章按它渲染。
+#              单篇文章若写了 content_en，英文浏览器会看到英文（见 README）。
+#
+# 界面语言与正文语言是两个独立判断：法语浏览器会拿到英文界面 + 中文正文
+# （除非该文有 content_en，那时是英文正文）。
+#
+# 也兼容旧写法 `language: zh-CN`（一个字符串）：此时它的含义是 content，
+# 界面的 ui / available 取内置默认值（en / [en, zh]）。
+language:
+  ui: en
+  available: [en, zh]
+  content: zh-CN
 
 # 站点对外地址，用于 canonical 链接、sitemap.xml 与 rss.xml。
 # 例如 https://blog.example.com（末尾不要加 /）。留空则使用相对路径。
@@ -62,39 +79,43 @@ theme:
 # route   目标地址
 # icon    图标路径（public 目录下，或完整地址）
 # pageTitle / pageDesc 可选，取值为下方 strings 里的键名，用于该页面的标题与说明
+# 侧边栏导航。text 可以写内置文案的键（nav_home 等，随界面语言切换），
+# 也可以写死文本（各语言都一样），或写成 per-language 对象：
+#   - text: { en: Home, zh: 首页 }
+#     route: /
 menu:
-  - text: 首页
+  - text: nav_home
     icon: /icon/home.svg
     route: /
-  - text: 文章
+  - text: nav_posts
     icon: /icon/article.svg
     route: /posts/
     pageTitle: page_posts
     pageDesc: page_posts_desc
-  - text: 标签
+  - text: nav_tags
     icon: /icon/tag.svg
     route: /tags/
     pageTitle: page_tags
     pageDesc: page_tags_desc
-  - text: 分类
+  - text: nav_categories
     icon: /icon/category.svg
     route: /categories/
     pageTitle: page_categories
     pageDesc: page_categories_desc
-  - text: 动态
+  - text: nav_moments
     icon: /icon/chat.svg
     route: /talks/
     pageTitle: page_moments
     pageDesc: page_moments_desc
-  - text: 关于
+  - text: nav_about
     icon: /icon/person.svg
     route: /about/
-  - text: 归档
+  - text: nav_archives
     icon: /icon/archive.svg
     route: /archives/
     pageTitle: page_archives
     pageDesc: page_archives_desc
-  - text: 友链
+  - text: nav_friends
     icon: /icon/friends.svg
     route: /friends/
     pageTitle: page_friends

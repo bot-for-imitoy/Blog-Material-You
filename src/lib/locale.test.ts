@@ -9,7 +9,12 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { englishVariant, parseAcceptLanguage, resolveLanguage } from './locale.ts';
+import {
+  englishVariant,
+  parseAcceptLanguage,
+  resolveContentLanguage,
+  resolveLanguage,
+} from './locale.ts';
 
 test('parseAcceptLanguage orders by q-value', () => {
   assert.deepEqual(parseAcceptLanguage('en-US,en;q=0.9,zh-CN;q=0.8'), ['en-us', 'en', 'zh-cn']);
@@ -64,4 +69,40 @@ test('englishVariant reuses the Chinese title when only the body is translated',
 test('englishVariant trims the English title', () => {
   const both = { title: '中文标题', titleEn: '  English title  ', content: '正文', contentEn: 'Body' };
   assert.deepEqual(englishVariant(both), { title: 'English title', content: 'Body' });
+});
+
+// ===== content language (document bodies) =====
+
+test('content: a Chinese-preferring reader gets the original', () => {
+  assert.equal(resolveContentLanguage('zh-CN,zh;q=0.9,en;q=0.8', true), 'zh');
+  assert.equal(resolveContentLanguage('zh-CN', false), 'zh');
+});
+
+test('content: an English-preferring reader gets the translation when it exists', () => {
+  assert.equal(resolveContentLanguage('en-US,en;q=0.9', true), 'en');
+  assert.equal(resolveContentLanguage('en-GB', true), 'en');
+});
+
+test('content: an English-preferring reader without a translation gets Chinese', () => {
+  assert.equal(resolveContentLanguage('en-US,en;q=0.9', false), 'zh');
+});
+
+test('content: a reader of a language we do not publish gets the translation if there is one', () => {
+  // The French case: English interface in both branches, English article only
+  // when one exists.
+  assert.equal(resolveContentLanguage('fr-FR,fr;q=0.9', true), 'en');
+  assert.equal(resolveContentLanguage('fr-FR,fr;q=0.9', false), 'zh');
+  assert.equal(resolveContentLanguage('ja-JP,ja;q=0.9', true), 'en');
+});
+
+test('content: no header at all stays on the original', () => {
+  // Crawlers and the static build must not silently flip to the translation.
+  assert.equal(resolveContentLanguage(undefined, true), 'zh');
+  assert.equal(resolveContentLanguage('', true), 'zh');
+  assert.equal(resolveContentLanguage('*', true), 'zh');
+});
+
+test('content: the configured fallback is honoured', () => {
+  assert.equal(resolveContentLanguage(undefined, false, 'en'), 'en');
+  assert.equal(resolveContentLanguage('zh-CN', true, 'en'), 'zh');
 });
