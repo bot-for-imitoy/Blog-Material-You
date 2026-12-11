@@ -174,23 +174,38 @@ export function groupByYear(posts: Post[]): Array<{ year: string; posts: Post[] 
  * `_config.yml`; a post with a cover gets a shorter excerpt because the image
  * already carries part of the message.
  */
-export function excerptOf(post: Pick<Post, 'content' | 'cover'>, maxChars?: number): string {
+export function excerptOf(
+  post: Pick<Post, 'content' | 'cover'> & { contentEn?: string },
+  maxChars?: number,
+  preferEnglish = false,
+): string {
   const { excerpt } = getSiteSettings();
   const limit = maxChars ?? (post.cover ? excerpt.lengthWithCover : excerpt.length);
-  return stripMarkdown(post.content, limit);
+  // The excerpt follows the same language rule as the title: the English body
+  // when one exists and the reader prefers English, otherwise the original.
+  const source =
+    preferEnglish && (post.contentEn ?? '').trim() !== '' ? post.contentEn! : post.content;
+  return stripMarkdown(source, limit);
 }
 
-/** Listing projection (no body) used by the home and list pages. */
-export function toSummary(post: Post): PostSummary {
+/**
+ * Listing projection (no body) used by the home and list pages.
+ *
+ * `preferEnglish` localises the *rendered* title and excerpt, because every list
+ * template prints `post.title` directly: a Chinese-only post keeps its Chinese
+ * title even for an English reader, which is the documented fallback. The
+ * original fields are still included so `/api/posts` can serve both languages.
+ */
+export function toSummary(post: Post, preferEnglish = false): PostSummary {
   return {
     slug: post.slug,
-    title: post.title,
+    title: preferEnglish && post.titleEn.trim() !== '' ? post.titleEn : post.title,
     titleEn: post.titleEn,
     date: post.dateFormatted,
     tags: post.tags,
     categories: post.categories,
     cover: post.cover,
-    excerpt: excerptOf(post),
+    excerpt: excerptOf(post, undefined, preferEnglish),
   };
 }
 

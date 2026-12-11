@@ -50,6 +50,11 @@ export interface SearchOptions {
   limit?: number;
   /** Include archived posts (default true — searching should find everything). */
   includeArchived?: boolean;
+  /**
+   * Print the English title/excerpt where a post has one (default false, i.e.
+   * the original). Scoring is unaffected: it always matches both languages.
+   */
+  preferEnglish?: boolean;
 }
 
 const DEFAULT_LIMIT = 20;
@@ -266,6 +271,7 @@ export function searchPosts(query: unknown, options: SearchOptions = {}): Search
   const tokens = tokenize(raw);
   const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
   const includeArchived = options.includeArchived ?? true;
+  const preferEnglish = options.preferEnglish ?? false;
 
   if (tokens.length === 0) {
     return { query: raw.trim().slice(0, MAX_QUERY_LENGTH), tokens: [], total: 0, hits: [] };
@@ -287,7 +293,11 @@ export function searchPosts(query: unknown, options: SearchOptions = {}): Search
   );
 
   const hits: SearchHit[] = scored.slice(0, limit).map(({ entry, score }) => {
-    const titleSource = entry.post.title;
+    // Scoring always looks at both languages (a Chinese query must still find an
+    // English-titled post); only what we *print* follows the reader's preference,
+    // falling back to the original when there is no translation.
+    const titleSource =
+      preferEnglish && entry.post.titleEn.trim() !== '' ? entry.post.titleEn : entry.post.title;
     const titleRanges = findRanges(titleSource, tokens);
     const { snippet, snippetHtml } = buildSnippet(entry, tokens);
     return {
@@ -299,7 +309,7 @@ export function searchPosts(query: unknown, options: SearchOptions = {}): Search
       categories: entry.post.categories,
       cover: entry.post.cover,
       archived: entry.post.archived,
-      excerpt: excerptOf(entry.post),
+      excerpt: excerptOf(entry.post, undefined, preferEnglish),
       snippet,
       snippetHtml,
       score,

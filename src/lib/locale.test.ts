@@ -11,9 +11,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   englishVariant,
+  localizedText,
   parseAcceptLanguage,
-  resolveContentLanguage,
-  resolveLanguage,
+  preferredContentLanguage,
 } from './locale.ts';
 
 test('parseAcceptLanguage orders by q-value', () => {
@@ -30,27 +30,6 @@ test('parseAcceptLanguage drops wildcards and q=0', () => {
   assert.deepEqual(parseAcceptLanguage('en;q=0,zh;q=0.5'), ['zh']);
   assert.deepEqual(parseAcceptLanguage(''), []);
   assert.deepEqual(parseAcceptLanguage(undefined), []);
-});
-
-test('resolveLanguage picks English for English readers', () => {
-  assert.equal(resolveLanguage('en-US,en;q=0.9'), 'en');
-  assert.equal(resolveLanguage('en'), 'en');
-  assert.equal(resolveLanguage('en-GB'), 'en');
-});
-
-test('resolveLanguage picks the highest-priority supported language', () => {
-  // A Chinese-preferring reader who would accept English still gets Chinese.
-  assert.equal(resolveLanguage('zh-CN,zh;q=0.9,en;q=0.8'), 'zh');
-  // A reader whose first choice we cannot serve falls through to the next one.
-  assert.equal(resolveLanguage('fr-FR,fr;q=0.9,en;q=0.8'), 'en');
-});
-
-test('resolveLanguage falls back to the site language', () => {
-  assert.equal(resolveLanguage(undefined), 'zh');
-  assert.equal(resolveLanguage(''), 'zh');
-  assert.equal(resolveLanguage('*'), 'zh');
-  assert.equal(resolveLanguage('fr-FR'), 'zh');
-  assert.equal(resolveLanguage('fr-FR', 'en'), 'en');
 });
 
 test('englishVariant needs a body, not just a title', () => {
@@ -71,38 +50,62 @@ test('englishVariant trims the English title', () => {
   assert.deepEqual(englishVariant(both), { title: 'English title', content: 'Body' });
 });
 
-// ===== content language (document bodies) =====
+// ===== content preference (what a reader is shown) =====
 
-test('content: a Chinese-preferring reader gets the original', () => {
-  assert.equal(resolveContentLanguage('zh-CN,zh;q=0.9,en;q=0.8', true), 'zh');
-  assert.equal(resolveContentLanguage('zh-CN', false), 'zh');
+test('content: Chinese readers keep Chinese, everyone else gets the default', () => {
+  assert.equal(preferredContentLanguage('zh-CN,zh;q=0.9'), 'zh');
+  assert.equal(preferredContentLanguage('zh-TW'), 'zh');
+  assert.equal(preferredContentLanguage('en-US,en;q=0.9'), 'en');
+  // French has no version of anything we publish, so the default applies.
+  assert.equal(preferredContentLanguage('fr-FR,fr;q=0.9'), 'en');
 });
 
-test('content: an English-preferring reader gets the translation when it exists', () => {
-  assert.equal(resolveContentLanguage('en-US,en;q=0.9', true), 'en');
-  assert.equal(resolveContentLanguage('en-GB', true), 'en');
+test('content: no Accept-Language falls back to English too', () => {
+  // This is the flip the site asked for: a crawler or the static build now gets
+  // English wherever an English version exists.
+  assert.equal(preferredContentLanguage(undefined), 'en');
+  assert.equal(preferredContentLanguage(''), 'en');
+  assert.equal(preferredContentLanguage('*'), 'en');
 });
 
-test('content: an English-preferring reader without a translation gets Chinese', () => {
-  assert.equal(resolveContentLanguage('en-US,en;q=0.9', false), 'zh');
+test('content: the configured default is honoured', () => {
+  assert.equal(preferredContentLanguage(undefined, 'zh'), 'zh');
+  assert.equal(preferredContentLanguage('fr-FR', 'zh'), 'zh');
+  // An explicit English preference still wins over a Chinese default.
+  assert.equal(preferredContentLanguage('en-GB', 'zh'), 'en');
+  // ...and an explicit Chinese preference wins over an English default.
+  assert.equal(preferredContentLanguage('zh-CN', 'en'), 'zh');
 });
 
-test('content: a reader of a language we do not publish gets the translation if there is one', () => {
-  // The French case: English interface in both branches, English article only
-  // when one exists.
-  assert.equal(resolveContentLanguage('fr-FR,fr;q=0.9', true), 'en');
-  assert.equal(resolveContentLanguage('fr-FR,fr;q=0.9', false), 'zh');
-  assert.equal(resolveContentLanguage('ja-JP,ja;q=0.9', true), 'en');
+test('localizedText falls back to whatever version exists', () => {
+  assert.equal(localizedText('en', '原文', 'Translation'), 'Translation');
+  // A Chinese-only item stays Chinese on an English-preferring request.
+  assert.equal(localizedText('en', '原文', ''), '原文');
+  assert.equal(localizedText('en', '原文', '   '), '原文');
+  // A Chinese reader never gets the translation, even when one exists.
+  assert.equal(localizedText('zh', '原文', 'Translation'), '原文');
 });
 
-test('content: no header at all stays on the original', () => {
-  // Crawlers and the static build must not silently flip to the translation.
-  assert.equal(resolveContentLanguage(undefined, true), 'zh');
-  assert.equal(resolveContentLanguage('', true), 'zh');
-  assert.equal(resolveContentLanguage('*', true), 'zh');
+// ===== the unified rule, as the site describes it =====
+
+test('one preference drives interface, article and list alike', () => {
+  // Same header, same answer, whichever surface asks: Chinese readers stay
+  // Chinese, everyone else is on the English side of the graph.
+  const cases: Array<[string | undefined, 'en' | 'zh']> = [
+    ['en-US,en;q=0.9', 'en'],
+    ['fr-FR,fr;q=0.9', 'en'],
+    ['ja-JP', 'en'],
+    [undefined, 'en'],
+    ['zh-CN,zh;q=0.9', 'zh'],
+  ];
+  for (const [header, expected] of cases) {
+    assert.equal(preferredContentLanguage(header), expected, `header: ${header}`);
+  }
 });
 
-test('content: the configured fallback is honoured', () => {
-  assert.equal(resolveContentLanguage(undefined, false, 'en'), 'en');
-  assert.equal(resolveContentLanguage('zh-CN', true, 'en'), 'zh');
+test('a list item without a translation keeps its original title', () => {
+  // What toSummary(preferEnglish) does per item, expressed on the text helper so
+  // the fallback rule is pinned independently of the content loader.
+  assert.equal(localizedText('en', '只有中文的文章', ''), '只有中文的文章');
+  assert.equal(localizedText('en', '你好，世界', 'Hello, World'), 'Hello, World');
 });

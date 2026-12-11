@@ -18,9 +18,9 @@
       <mdui-icon src="/icon/person.svg" slot="icon"></mdui-icon>
       <% } %>
       <div class="mdui-list-item-content">
-        <div class="mdui-list-item-title"><%= friend.titleEn || friend.title %></div>
-        <% if (friend.descrEn || friend.descr) { %>
-        <div class="mdui-list-item-text"><%= friend.descrEn || friend.descr %></div>
+        <div class="mdui-list-item-title"><%= friend.title %></div>
+        <% if (friend.descr) { %>
+        <div class="mdui-list-item-text"><%= friend.descr %></div>
         <% } %>
       </div>
     </mdui-list-item>

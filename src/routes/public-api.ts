@@ -174,7 +174,7 @@ export function createPublicApiRouter(): Router {
   // ===================== Content =====================
 
   router.get('/posts', (_req, res) => {
-    ok(res, activePosts().map(toSummary));
+    ok(res, activePosts().map((post) => toSummary(post)));
   });
 
   router.get('/posts/:slug', (req, res) => {
@@ -193,7 +193,7 @@ export function createPublicApiRouter(): Router {
   router.get('/tags/:name', (req, res) => {
     const name = String(req.params.name);
     // Tag listings include archived posts, matching the original behaviour.
-    ok(res, postsByTag(name, listPosts()).map(toSummary));
+    ok(res, postsByTag(name, listPosts()).map((post) => toSummary(post)));
   });
 
   router.get('/categories', (_req, res) => {
@@ -202,13 +202,13 @@ export function createPublicApiRouter(): Router {
 
   router.get('/categories/:name', (req, res) => {
     const name = String(req.params.name);
-    ok(res, postsByCategory(name, listPosts()).map(toSummary));
+    ok(res, postsByCategory(name, listPosts()).map((post) => toSummary(post)));
   });
 
   router.get('/archives', (_req, res) => {
     ok(res, groupByYear(archivedPosts()).map((group) => ({
       year: group.year,
-      posts: group.posts.map(toSummary),
+      posts: group.posts.map((post) => toSummary(post)),
     })));
   });
 

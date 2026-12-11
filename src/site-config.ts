@@ -177,8 +177,20 @@ export interface LanguageSettings {
   ui: UiLanguage;
   /** Catalogs the negotiation may choose from. Empty means "everything shipped". */
   available: UiLanguage[];
-  /** Default language of article bodies. */
+  /**
+   * The language to show when the browser expresses no preference we can serve
+   * (French, or no `Accept-Language` at all). English by default. An item only
+   * renders in this language when it actually has that version — otherwise the
+   * original is used.
+   */
   content: ContentLanguage;
+  /**
+   * The language the Markdown bodies are written in, as a BCP-47 tag. Used for
+   * the `lang` attribute of untranslated documents and as the last fallback, so
+   * a Chinese original is never mislabelled `lang="en"` just because English is
+   * the preferred default.
+   */
+  original: string;
 }
 
 /** UI string overrides from `_config.yml`, applied on top of every catalog. */
@@ -240,9 +252,6 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   music: { title: '', artist: '', cover: '', audio: '', embed: '' },
 };
 
-/** BCP-47 tag written into `<html lang>` / feeds, per content language. */
-const CONTENT_LANGUAGE_TAGS: Record<ContentLanguage, string> = { en: 'en', zh: 'zh-CN' };
-
 /**
  * The tag to report for the site's content language.
  *
@@ -251,8 +260,12 @@ const CONTENT_LANGUAGE_TAGS: Record<ContentLanguage, string> = { en: 'en', zh: '
  * structured form reports its `content` language as a proper tag.
  */
 function languageTagOf(raw: unknown, languages: LanguageSettings): string {
+  // A bare string is the tag the site owner wrote, so it is reported back as-is
+  // (it may be a language we do not translate). The structured form reports the
+  // language the bodies are actually written in — *not* the display preference,
+  // which is now English by default.
   if (typeof raw === 'string' && raw.trim() !== '') return raw.trim();
-  return CONTENT_LANGUAGE_TAGS[languages.content];
+  return languages.original;
 }
 
 /** Coerce one value onto a UI language we ship, or `null` when it is not one. */
@@ -286,10 +299,13 @@ function asContentLanguage(value: unknown): ContentLanguage | null {
  */
 export function parseLanguageConfig(raw: unknown, base: LanguageSettings): LanguageSettings {
   if (typeof raw === 'string') {
+    // Legacy `language: zh-CN` described the *bodies*, so it fills `original`;
+    // the preference keeps its (now English) default.
     return {
       ui: base.ui,
       available: base.available,
-      content: asContentLanguage(raw) ?? base.content,
+      content: base.content,
+      original: raw.trim() !== '' ? raw.trim() : base.original,
     };
   }
   if (!raw || typeof raw !== 'object') return base;
@@ -310,6 +326,10 @@ export function parseLanguageConfig(raw: unknown, base: LanguageSettings): Langu
     ui: available.includes(ui) ? ui : available[0]!,
     available,
     content: asContentLanguage(node.content) ?? asContentLanguage(node.default) ?? base.content,
+    original:
+      typeof node.original === 'string' && node.original.trim() !== ''
+        ? node.original.trim()
+        : base.original,
   };
 }
 
@@ -321,7 +341,14 @@ function defaultSettings(): SiteSettings {
     keywords: [],
     author: '',
     language: 'zh-CN',
-    languages: { ui: DEFAULT_UI_LANGUAGE, available: [...UI_LANGUAGES], content: 'zh' },
+    languages: {
+      ui: DEFAULT_UI_LANGUAGE,
+      available: [...UI_LANGUAGES],
+      // English is the default preference: an item with an English version shows
+      // it unless the reader explicitly prefers Chinese.
+      content: 'en',
+      original: 'zh-CN',
+    },
     url: SITE_URL,
     avatar: UI_STRINGS_EN.avatar!,
     copyright: UI_STRINGS_EN.copyright!,

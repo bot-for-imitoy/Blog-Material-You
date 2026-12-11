@@ -74,57 +74,47 @@ function supportedLanguage(tag: string): ContentLanguage | null {
 }
 
 /**
- * Resolve the language a document body should be rendered in.
+ * The language a reader would like to see content in.
  *
- * `fallback` is the site's own `language:` setting, used when the header is
- * missing or expresses no preference among the languages we support. That is
- * what keeps `curl` and crawler requests on the canonical language.
+ * One decision per request, then applied per item — an item that has no version
+ * in this language falls back to the one it does have, which is why this returns
+ * a preference rather than a final answer:
+ *
+ *   1. the reader explicitly prefers Chinese and we ship Chinese → `zh`;
+ *   2. anything else — English, French, a language we do not publish, or no
+ *      `Accept-Language` at all → `fallback`, which is English by default.
+ *
+ * Rule 2 is the "default English" the site asked for: of two versions we could
+ * show, English is the one an unmatched reader is likeliest to read.
  */
-export function resolveLanguage(
+export function preferredContentLanguage(
   header: string | undefined | null,
-  fallback: ContentLanguage = 'zh',
+  fallback: ContentLanguage = 'en',
 ): ContentLanguage {
   for (const tag of parseAcceptLanguage(header)) {
     const language = supportedLanguage(tag);
-    if (language) return language;
+    // Chinese is the only case where an explicit preference overrides the
+    // default; `en` and everything else end up on `fallback` anyway.
+    if (language === 'zh') return 'zh';
+    if (language === 'en') return fallback === 'zh' ? 'en' : fallback;
   }
   return fallback;
 }
 
 /**
- * The language a document body should be rendered in, given what the reader
- * prefers and whether an English translation exists.
+ * Pick the text for a language, falling back to what actually exists.
  *
- * The rules, in order:
- *   1. the reader prefers Chinese (and we have it)      → Chinese, the original;
- *   2. the reader prefers English and a translation     → English;
- *   3. the reader prefers a language we do not publish  → the translation, if
- *      there is one, because a language they did not ask for but can probably
- *      read beats one they cannot;
- *   4. otherwise                                        → the fallback (Chinese),
- *      which is also what a request with no `Accept-Language` gets, so crawlers
- *      and the static build stay on the original.
- *
- * Rule 3 is the case worth spelling out: a French reader gets the English
- * article when one exists and the Chinese original when it does not — while the
- * *interface* is English in both cases.
+ * `preferred` is `preferredContentLanguage()`; `translated` may be empty, in
+ * which case the original wins. This is the per-item half of the rule, and it is
+ * the same for article bodies, list titles and excerpts.
  */
-export function resolveContentLanguage(
-  header: string | undefined | null,
-  hasEnglish: boolean,
-  fallback: ContentLanguage = 'zh',
-): ContentLanguage {
-  const tags = parseAcceptLanguage(header);
-  for (const tag of tags) {
-    const language = supportedLanguage(tag);
-    if (language === 'zh') return 'zh';
-    if (language === 'en') return hasEnglish ? 'en' : 'zh';
-  }
-  // No supported language in the header at all. An empty header means "no
-  // opinion" (curl, crawlers) rather than "some other language", so those stay
-  // on the fallback.
-  if (tags.length > 0 && hasEnglish) return 'en';
-  return fallback;
+export function localizedText(
+  preferred: ContentLanguage,
+  original: string,
+  translated: string,
+): string {
+  if (preferred === 'en' && translated.trim() !== '') return translated;
+  return original;
 }
 
 /**

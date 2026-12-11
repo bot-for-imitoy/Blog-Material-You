@@ -31,24 +31,31 @@ keywords: []
 author: ''
 
 # ===== 语言 =====
-# 界面文案有两套完整目录（英文 / 中文），文章正文按下面 content 的规定判断。
+# 一条统一规则：凡是被看到的文字（界面文案、文章正文、列表标题、摘要），
+# 都按浏览器的 Accept-Language 选语言——有对应语言就用对应语言，没有就回退到
+# 实际存在的那一份。默认是英文：浏览器语言不是中文时，只要该内容有英文版本，
+# 就显示英文。
 #
-#   ui         界面文字的默认语言：浏览器语言不在 available 里时用它。
-#              英文是常量默认值，所以这里的 en 通常是多余的，写出来便于阅读。
-#   available  允许按浏览器 Accept-Language 挑选的界面语言。只有 en / zh 两套
-#              文案；留空表示「全部可用」。想强制单一语言就把这里收窄成一个。
-#   content    文章正文的默认语言：没有 content_en 的文章按它渲染。
-#              单篇文章若写了 content_en，英文浏览器会看到英文（见 README）。
+#   ui         界面文案的兜底语言（浏览器语言不在 available 里时用它）。
+#   available  允许被选中的界面语言。只有 en / zh 两套完整文案；收窄即强制单一语言。
+#   content    浏览器没有可用偏好时（法语、日语、或干脆没有 Accept-Language），
+#              优先显示哪种语言的内容。默认 en。
+#   original   正文 Markdown 本身写的语言（BCP-47）。只用于两件事：未被翻译的
+#              正文的 lang 属性，以及最终回退。中文原文不会被误标成 lang="en"。
 #
-# 界面语言与正文语言是两个独立判断：法语浏览器会拿到英文界面 + 中文正文
-# （除非该文有 content_en，那时是英文正文）。
+# 组合示例（英文优先级默认开启）：
+#   英文浏览器  → 英文界面 + 有英文版就英文正文/标题 + 没有就中文原文
+#   中文浏览器  → 中文界面 + 中文正文/标题
+#   法语浏览器  → 英文界面 + 有英文版就英文，否则中文原文
+#   无 Accept-Language（curl / 爬虫 / 静态构建）→ 同法语：默认英文
 #
-# 也兼容旧写法 `language: zh-CN`（一个字符串）：此时它的含义是 content，
-# 界面的 ui / available 取内置默认值（en / [en, zh]）。
+# 也兼容旧写法 `language: zh-CN`（一个字符串）：它的含义是 original，
+# 其余三个取内置默认值。
 language:
   ui: en
   available: [en, zh]
-  content: zh-CN
+  content: en
+  original: zh-CN
 
 # 站点对外地址，用于 canonical 链接、sitemap.xml 与 rss.xml。
 # 例如 https://blog.example.com（末尾不要加 /）。留空则使用相对路径。

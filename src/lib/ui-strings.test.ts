@@ -110,38 +110,42 @@ test('config overrides win over every catalog', () => {
   assert.equal(uiCatalog('zh', overrides).nav_posts, '文章');
 });
 
-const BASE: LanguageSettings = { ui: 'en', available: ['en', 'zh'], content: 'zh' };
+const BASE: LanguageSettings = {
+  ui: 'en',
+  available: ['en', 'zh'],
+  content: 'en',
+  original: 'zh-CN',
+};
 
 test('the legacy `language: zh-CN` string still works', () => {
-  assert.deepEqual(parseLanguageConfig('zh-CN', BASE), { ui: 'en', available: ['en', 'zh'], content: 'zh' });
-  assert.deepEqual(parseLanguageConfig('en-US', BASE), {
-    ui: 'en',
-    available: ['en', 'zh'],
-    content: 'en',
-  });
-  // An unknown legacy tag leaves the content language at its default rather
-  // than inventing one.
-  assert.deepEqual(parseLanguageConfig('ja-JP', BASE), BASE);
+  // A bare string described the Markdown bodies, so it fills `original`; the
+  // preference default stays English.
+  assert.deepEqual(parseLanguageConfig('zh-CN', BASE), { ...BASE, original: 'zh-CN' });
+  assert.deepEqual(parseLanguageConfig('en-US', BASE), { ...BASE, original: 'en-US' });
+  // An unknown legacy tag still describes the bodies, so it is kept verbatim as
+  // `original` (a Japanese blog must not label its articles `lang="zh-CN"`); the
+  // preference default is unaffected.
+  assert.deepEqual(parseLanguageConfig('ja-JP', BASE), { ...BASE, original: 'ja-JP' });
 });
 
 test('the structured form is parsed, filtered and clamped', () => {
   assert.deepEqual(
     parseLanguageConfig({ ui: 'zh', available: ['zh'], content: 'zh-CN' }, BASE),
-    { ui: 'zh', available: ['zh'], content: 'zh' },
+    { ...BASE, ui: 'zh', available: ['zh'], content: 'zh' },
   );
   // Languages without a catalog are dropped instead of leaving gaps in the UI,
   // and the fallback is clamped into what is left (an `en` fallback would sneak
   // past a Chinese-only deployment).
   assert.deepEqual(
     parseLanguageConfig({ available: ['fr', 'zh', 'de'] }, BASE),
-    { ui: 'zh', available: ['zh'], content: 'zh' },
+    { ...BASE, ui: 'zh', available: ['zh'] },
   );
   // An empty/garbage `available` means "everything shipped".
   assert.deepEqual(parseLanguageConfig({ available: [] }, BASE), BASE);
   // A fallback outside `available` is clamped into it.
   assert.deepEqual(
     parseLanguageConfig({ ui: 'en', available: ['zh'] }, BASE),
-    { ui: 'zh', available: ['zh'], content: 'zh' },
+    { ...BASE, ui: 'zh', available: ['zh'] },
   );
   // Missing / wrong-typed input keeps the previous settings.
   assert.deepEqual(parseLanguageConfig(undefined, BASE), BASE);
